@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nex\Tests\Queue;
 
 use Nex\Database\Connection;
+use Nex\Queue\Contracts\JobInterface;
 use Nex\Queue\DatabaseQueue;
 use Nex\Queue\QueueWorker;
 use PDO;
@@ -12,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 
 // ---- Test job classes ----
 
-final class SimpleJob
+final class SimpleJob implements JobInterface
 {
     public static int $handleCount = 0;
 
@@ -24,7 +25,7 @@ final class SimpleJob
     }
 }
 
-final class FailingJob
+final class FailingJob implements JobInterface
 {
     public function __construct(public readonly string $value = '') {}
 
@@ -202,5 +203,26 @@ final class QueueTest extends TestCase
     {
         $worker = new QueueWorker($this->queue);
         $this->assertFalse($worker->runOnce());
+    }
+
+    public function test_worker_rejects_arbitrary_class_not_implementing_job_interface(): void
+    {
+        $nonJob = new class {
+            public static bool $ran = false;
+            private string $secret = 'initial';
+            public function handle(): void
+            {
+                self::$ran = true;
+            }
+        };
+
+        $this->queue->push($nonJob);
+        $worker = new QueueWorker($this->queue);
+        $this->assertTrue($worker->runOnce());
+        $this->assertFalse($nonJob::$ran);
+
+        $failed = $this->queue->getFailedJobs();
+        $this->assertCount(1, $failed);
+        $this->assertStringContainsString('JobInterface', (string) $failed[0]['exception']);
     }
 }

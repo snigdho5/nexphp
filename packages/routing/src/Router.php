@@ -12,6 +12,7 @@ use Nex\Contracts\Routing\RouterInterface;
 use Nex\Http\Response;
 use Nex\Http\Responses\EmptyResponse;
 use Nex\Http\Responses\JsonResponse;
+use Nex\Middleware\Pipeline;
 use Nex\Routing\Attributes\Middleware as MiddlewareAttribute;
 use Nex\Routing\Attributes\Route as RouteAttribute;
 use Nex\Routing\Exceptions\MethodNotAllowedException;
@@ -87,9 +88,11 @@ class Router implements RouterInterface
     {
         $this->groupStack[] = $attributes;
 
-        $routes($this);
-
-        array_pop($this->groupStack);
+        try {
+            $routes($this);
+        } finally {
+            array_pop($this->groupStack);
+        }
     }
 
     /**
@@ -227,17 +230,38 @@ class Router implements RouterInterface
      */
     private function invokeRoute(Route $route, ServerRequestInterface $request, array $params): ResponseInterface
     {
+        $middlewares = $route->getMiddleware();
         $handler = $route->getHandler();
 
-        // Inject request and extracted parameters into call
-        $callParams = array_merge($params, [
-            ServerRequestInterface::class => $request,
-            'request' => $request,
-        ]);
+        $invoke = function (ServerRequestInterface $req) use ($handler, $params): ResponseInterface {
+            $callParams = array_merge($params, [
+                ServerRequestInterface::class => $req,
+                'request' => $req,
+            ]);
 
-        $result = $this->container->call($handler, $callParams);
+            $result = $this->container->call($handler, $callParams);
 
-        return $this->normalizeResponse($result);
+            return $this->normalizeResponse($result);
+        };
+
+        if (empty($middlewares)) {
+            return $invoke($request);
+        }
+
+        $terminal = new class($invoke) implements \Nex\Contracts\Http\RequestHandlerInterface {
+            public function __construct(private readonly Closure $invoke)
+            {
+            }
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return ($this->invoke)($request);
+            }
+        };
+
+        $pipeline = new Pipeline($middlewares, $terminal, $this->container);
+
+        return $pipeline->handle($request);
     }
 
     private function normalizeResponse(mixed $result): ResponseInterface

@@ -132,4 +132,40 @@ final class FilesystemTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->filesystem->write("test\0/../../escaped.txt", 'exploit');
     }
+
+    public function test_symlink_escape_is_prevented(): void
+    {
+        $outsideDir = sys_get_temp_dir() . '/nex_outside_' . uniqid();
+        mkdir($outsideDir, 0755, true);
+        file_put_contents($outsideDir . '/secret.txt', 'outside-secret');
+        symlink($outsideDir, $this->storageDir . '/escape_link');
+
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Symlink escape detected');
+            $this->filesystem->read('escape_link/secret.txt');
+        } finally {
+            @unlink($this->storageDir . '/escape_link');
+            @unlink($outsideDir . '/secret.txt');
+            @rmdir($outsideDir);
+        }
+    }
+
+    public function test_delete_directory_does_not_follow_symlinks_outside_root(): void
+    {
+        $outsideDir = sys_get_temp_dir() . '/nex_outside_del_' . uniqid();
+        mkdir($outsideDir, 0755, true);
+        file_put_contents($outsideDir . '/keep.txt', 'do-not-delete');
+
+        $this->filesystem->makeDirectory('victim');
+        symlink($outsideDir, $this->storageDir . '/victim/external_link');
+
+        try {
+            $this->filesystem->deleteDirectory('victim');
+            $this->assertFileExists($outsideDir . '/keep.txt');
+        } finally {
+            @unlink($outsideDir . '/keep.txt');
+            @rmdir($outsideDir);
+        }
+    }
 }

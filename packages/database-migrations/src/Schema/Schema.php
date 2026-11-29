@@ -24,6 +24,7 @@ class Schema
 
     public function dropIfExists(string $table): void
     {
+        Blueprint::assertValidIdentifier($table);
         $driver = $this->connection->driverName();
         $wrapped = $driver === 'mysql' ? "`$table`" : "\"$table\"";
         $this->connection->statement("DROP TABLE IF EXISTS $wrapped");

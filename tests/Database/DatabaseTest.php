@@ -168,10 +168,48 @@ PHP
         unlink($migrationFile);
         rmdir($tempDir);
     }
+
+    public function testModelFillFailsClosedWhenFillableEmptyAndHiddenStripsFields(): void
+    {
+        $model = new UnguardedDefaultModel(['name' => 'Mallory', 'is_admin' => true]);
+        $this->assertNull($model->name);
+        $this->assertNull($model->is_admin);
+
+        $user = new UserModel(['name' => 'Alice', 'secret' => 'top-secret'], exists: true);
+        $arr = $user->toArray();
+        $this->assertSame('Alice', $arr['name']);
+        $this->assertArrayNotHasKey('secret', $arr);
+    }
+
+    public function testBlueprintRejectsSqlInjectionIdentifiersAndEscapesDefaults(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $conn = new Connection($pdo, 'sqlite');
+        $schema = new Schema($conn);
+
+        $bp = new Blueprint('users');
+        $bp->string('uuid')->primary();
+        $bp->boolean('active')->default(false);
+        $bp->string('note')->default("O'Brien");
+        $sql = $bp->toSql($conn);
+
+        $this->assertStringContainsString('"uuid" TEXT PRIMARY KEY NOT NULL', $sql);
+        $this->assertStringContainsString('"active" INTEGER NOT NULL DEFAULT 0', $sql);
+        $this->assertStringContainsString("DEFAULT 'O''Brien'", $sql);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $schema->dropIfExists('users"; DROP TABLE users; --');
+    }
 }
 
 class UserModel extends Model
 {
     protected static string $table = 'users';
     protected array $fillable = ['name', 'email', 'status'];
+    protected array $hidden = ['secret'];
+}
+
+class UnguardedDefaultModel extends Model
+{
+    protected static string $table = 'users';
 }

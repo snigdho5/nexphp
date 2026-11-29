@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Nex\Database\Migrations;
 
+use InvalidArgumentException;
 use Nex\Database\Contracts\ConnectionInterface;
 use Nex\Database\Migrations\Schema\Blueprint;
 use Nex\Database\Migrations\Schema\Schema;
+use RuntimeException;
 
 class Migrator
 {
@@ -16,6 +18,7 @@ class Migrator
         private ConnectionInterface $connection,
         private string $migrationTable = 'migrations'
     ) {
+        Blueprint::assertValidIdentifier($this->migrationTable);
         $this->schema = new Schema($connection);
     }
 
@@ -50,8 +53,10 @@ class Migrator
                 continue;
             }
 
-            /** @var Migration $migration */
             $migration = require $file;
+            if (!$migration instanceof Migration) {
+                throw new RuntimeException("Migration file [$file] must return an instance of " . Migration::class . '.');
+            }
             $migration->up($this->schema);
 
             $this->connection->table($this->migrationTable)->insert([
@@ -79,6 +84,11 @@ class Migrator
             return [];
         }
 
+        $realDir = realpath($migrationPath);
+        if ($realDir === false || !is_dir($realDir)) {
+            throw new RuntimeException("Migration directory [$migrationPath] does not exist.");
+        }
+
         $records = $this->connection->table($this->migrationTable)
             ->where('batch', $lastBatch)
             ->orderBy('id', 'desc')
@@ -87,17 +97,26 @@ class Migrator
         $rolledBack = [];
 
         foreach ($records as $record) {
-            $name = $record['migration'];
-            $file = rtrim($migrationPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $name . '.php';
-
-            if (file_exists($file)) {
-                /** @var Migration $migration */
-                $migration = require $file;
-                $migration->down($this->schema);
+            $name = (string) $record['migration'];
+            if (!preg_match('/^[a-zA-Z0-9_\-]+\z/', $name)) {
+                throw new InvalidArgumentException("Invalid migration name in database: [{$name}]");
             }
 
+            $file = $realDir . DIRECTORY_SEPARATOR . $name . '.php';
+            $realFile = realpath($file);
+
+            if ($realFile === false || !str_starts_with($realFile, $realDir . DIRECTORY_SEPARATOR)) {
+                throw new RuntimeException("Migration file for [$name] not found or resolves outside migration directory.");
+            }
+
+            $migration = require $realFile;
+            if (!$migration instanceof Migration) {
+                throw new RuntimeException("Migration file [$realFile] must return an instance of " . Migration::class . '.');
+            }
+            $migration->down($this->schema);
+
             $this->connection->table($this->migrationTable)
-                ->where('migration', $name)
+                ->where('id', $record['id'])
                 ->delete();
 
             $rolledBack[] = $name;

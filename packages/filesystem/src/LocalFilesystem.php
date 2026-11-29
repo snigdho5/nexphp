@@ -67,14 +67,15 @@ final class LocalFilesystem implements FilesystemInterface
     public function delete(string $path): void
     {
         $full = $this->safePath($path);
-        if (file_exists($full)) {
+        if (is_link($full) || file_exists($full)) {
             unlink($full);
         }
     }
 
     public function exists(string $path): bool
     {
-        return file_exists($this->safePath($path));
+        $full = $this->safePath($path);
+        return is_link($full) || file_exists($full);
     }
 
     public function copy(string $source, string $destination): void
@@ -210,9 +211,12 @@ final class LocalFilesystem implements FilesystemInterface
             return $this->root;
         }
 
-        // Normalize separators and clean null bytes
-        $cleanPath = str_replace("\0", '', $path);
-        $normalized = str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $cleanPath);
+        if (str_contains($path, "\0")) {
+            throw new RuntimeException("Invalid path: null byte detected.");
+        }
+
+        // Normalize separators
+        $normalized = str_replace(['\\', '/'], DIRECTORY_SEPARATOR, $path);
 
         // Canonical segment stack normalization (independent of disk existence)
         $parts = explode(DIRECTORY_SEPARATOR, $normalized);
@@ -244,18 +248,57 @@ final class LocalFilesystem implements FilesystemInterface
             );
         }
 
+        // Verify no existing symlink or ancestor along the path escapes $this->root
+        $check = $canonical;
+        while ($check !== $this->root && $check !== dirname($check)) {
+            if (is_link($check)) {
+                $linkTarget = realpath($check);
+                if (
+                    $linkTarget === false
+                    || ($linkTarget !== $this->root && !str_starts_with($linkTarget, $this->root . DIRECTORY_SEPARATOR))
+                ) {
+                    throw new RuntimeException(
+                        "Symlink escape detected: [{$path}] resolves outside storage root."
+                    );
+                }
+            }
+
+            if (file_exists($check)) {
+                $real = realpath($check);
+                if (
+                    $real === false
+                    || ($real !== $this->root && !str_starts_with($real, $this->root . DIRECTORY_SEPARATOR))
+                ) {
+                    throw new RuntimeException(
+                        "Symlink escape detected: [{$path}] resolves outside storage root."
+                    );
+                }
+                break;
+            }
+
+            $check = dirname($check);
+        }
+
         return $canonical;
     }
 
     private function deleteRecursively(string $dir): void
     {
+        if (is_link($dir)) {
+            unlink($dir);
+            return;
+        }
+
         $items = scandir($dir) ?: [];
         foreach ($items as $item) {
             if ($item === '.' || $item === '..') {
                 continue;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $item;
-            if (is_dir($path)) {
+            // Unlink symlinks directly without following into external directories
+            if (is_link($path)) {
+                unlink($path);
+            } elseif (is_dir($path)) {
                 $this->deleteRecursively($path);
             } else {
                 unlink($path);

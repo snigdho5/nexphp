@@ -76,6 +76,35 @@ class RouterTest extends TestCase
         $responseCreate = $this->router->dispatch(new ServerRequest('POST', '/api/articles'));
         $this->assertSame('{"created":true}', (string) $responseCreate->getBody());
     }
+
+    public function testRouteAndGroupMiddlewareAreExecuted(): void
+    {
+        $blockMiddleware = new class implements \Nex\Contracts\Http\MiddlewareInterface {
+            public function process(ServerRequestInterface $request, \Psr\Http\Server\RequestHandlerInterface $handler): \Psr\Http\Message\ResponseInterface
+            {
+                return new \Nex\Http\Responses\JsonResponse(['blocked' => true], 403);
+            }
+        };
+
+        $tagMiddleware = function (ServerRequestInterface $request, $next) {
+            return $next->handle($request->withAttribute('tagged', 'yes'));
+        };
+
+        $this->router->group(['prefix' => '/protected', 'middleware' => [$blockMiddleware]], function ($r) {
+            $r->get('/secret', fn () => ['secret' => true]);
+        });
+
+        $this->router->get('/tagged', function (ServerRequestInterface $request) {
+            return ['tagged' => $request->getAttribute('tagged')];
+        })->middleware($tagMiddleware);
+
+        $blockedRes = $this->router->dispatch(new ServerRequest('GET', '/protected/secret'));
+        $this->assertSame(403, $blockedRes->getStatusCode());
+        $this->assertSame('{"blocked":true}', (string) $blockedRes->getBody());
+
+        $taggedRes = $this->router->dispatch(new ServerRequest('GET', '/tagged'));
+        $this->assertSame('{"tagged":"yes"}', (string) $taggedRes->getBody());
+    }
 }
 
 #[RouteAttr(path: '/api')]

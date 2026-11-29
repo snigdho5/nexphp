@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace Nex\Scheduler;
 
 use DateTimeImmutable;
+use Throwable;
 
 /**
  * The task scheduler.
  *
  * Usage:
  *   $schedule = new Schedule($clock);
- *   $schedule->command('reports:daily')->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping();
+ *   $schedule->command(['php', 'bin/nex', 'reports:daily'])->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping();
  *   $schedule->call(fn() => cleanTempFiles(), 'clean-temp')->daily();
  *   $schedule->tick(); // call every minute from queue:run or CLI
  */
@@ -20,12 +21,24 @@ final class Schedule
     /** @var list<ScheduledTask> */
     private array $tasks = [];
 
+    /** @var list<Throwable> */
+    private array $errors = [];
+
+    /** @var ?callable */
+    private $onError = null;
+
     public function __construct(
         private readonly ClockInterface $clock = new SystemClock(),
         private readonly string $lockDir = '',
-    ) {}
+        ?callable $onError = null,
+    ) {
+        $this->onError = $onError;
+    }
 
-    public function command(string $command): ScheduledTask
+    /**
+     * @param string|list<string> $command
+     */
+    public function command(string|array $command): ScheduledTask
     {
         $task = ScheduledTask::command($command, $this->getLockDir());
         $this->tasks[] = $task;
@@ -41,21 +54,35 @@ final class Schedule
 
     /**
      * Execute all tasks that are due right now.
-     * Returns the number of tasks executed.
+     * Returns the number of tasks executed successfully.
      */
     public function tick(): int
     {
         $now = $this->clock->now();
         $count = 0;
+        $this->errors = [];
 
         foreach ($this->tasks as $task) {
             if ($task->isDue($now)) {
-                $task->run();
-                $count++;
+                try {
+                    $task->run();
+                    $count++;
+                } catch (Throwable $e) {
+                    $this->errors[] = $e;
+                    if ($this->onError !== null) {
+                        ($this->onError)($e, $task);
+                    }
+                }
             }
         }
 
         return $count;
+    }
+
+    /** @return list<Throwable> */
+    public function getErrors(): array
+    {
+        return $this->errors;
     }
 
     /** @return list<ScheduledTask> */

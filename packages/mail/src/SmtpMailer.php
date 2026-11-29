@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nex\Mail;
 
+use InvalidArgumentException;
 use Nex\Mail\Contracts\MailerInterface;
 use RuntimeException;
 
@@ -41,12 +42,18 @@ final class SmtpMailer implements MailerInterface
             throw new RuntimeException('Mail has no sender. Set a from address or configure a default on the SmtpMailer.');
         }
 
-        // Build recipients list
-        $toAddresses = array_column($mail->getTo(), 'email');
+        $safeFromEmail = $this->validateEnvelopeAddress($fromEmail);
+
+        // Build validated envelope recipients (To + Cc + Bcc)
+        $envelopeRecipients = [];
+        foreach (array_merge($mail->getTo(), $mail->getCc(), $mail->getBcc()) as $recipient) {
+            $envelopeRecipients[] = $this->validateEnvelopeAddress($recipient['email']);
+        }
+        $envelopeRecipients = array_values(array_unique($envelopeRecipients));
 
         // Build MIME message
         $boundary = 'nex_' . bin2hex(random_bytes(8));
-        $headers = $this->buildHeaders($mail, $fromEmail, $fromName, $boundary);
+        $headers = $this->buildHeaders($mail, $safeFromEmail, $fromName, $boundary);
         $body = $this->buildBody($mail, $boundary);
 
         // Connect and send via SMTP
@@ -56,13 +63,14 @@ final class SmtpMailer implements MailerInterface
             $this->smtpGreet($socket);
             $this->smtpStartTls($socket);
             $this->smtpAuth($socket);
-            $this->smtpMailFrom($socket, $fromEmail);
+            $this->smtpMailFrom($socket, $safeFromEmail);
 
-            foreach ($toAddresses as $address) {
+            foreach ($envelopeRecipients as $address) {
                 $this->smtpRcptTo($socket, $address);
             }
 
-            $this->smtpData($socket, $headers . "\r\n" . $body);
+            // RFC 5322 requires CRLF CRLF blank line between headers and body
+            $this->smtpData($socket, $headers . "\r\n\r\n" . $body);
             $this->smtpQuit($socket);
         } finally {
             fclose($socket);
@@ -76,24 +84,29 @@ final class SmtpMailer implements MailerInterface
     private function buildHeaders(Mailable $mail, string $fromEmail, string $fromName, string $boundary): string
     {
         $fromEmail = $this->sanitizeHeader($fromEmail);
-        $fromName = $this->sanitizeHeader($fromName);
+        $fromName = $this->escapeQuotedDisplayName($this->sanitizeHeader($fromName));
 
-        $to = implode(', ', array_map(
+        $formatList = fn (array $recipients): string => implode(', ', array_map(
             fn ($r) => $r['name'] !== ''
-                ? "\"{$this->sanitizeHeader($r['name'])}\" <{$this->sanitizeHeader($r['email'])}>"
+                ? '"' . $this->escapeQuotedDisplayName($this->sanitizeHeader($r['name'])) . "\" <{$this->sanitizeHeader($r['email'])}>"
                 : $this->sanitizeHeader($r['email']),
-            $mail->getTo(),
+            $recipients,
         ));
 
         $lines = [
             "From: " . ($fromName !== '' ? "\"{$fromName}\" <{$fromEmail}>" : $fromEmail),
-            "To: {$to}",
-            "Subject: " . $this->sanitizeHeader($mail->getSubject()),
-            "MIME-Version: 1.0",
-            "Content-Type: multipart/alternative; boundary=\"{$boundary}\"",
-            "Date: " . date('r'),
-            "Message-ID: <" . bin2hex(random_bytes(16)) . "@nex>",
+            "To: " . $formatList($mail->getTo()),
         ];
+
+        if (!empty($mail->getCc())) {
+            $lines[] = "Cc: " . $formatList($mail->getCc());
+        }
+
+        $lines[] = "Subject: " . $this->sanitizeHeader($mail->getSubject());
+        $lines[] = "MIME-Version: 1.0";
+        $lines[] = "Content-Type: multipart/alternative; boundary=\"{$boundary}\"";
+        $lines[] = "Date: " . date('r');
+        $lines[] = "Message-ID: <" . bin2hex(random_bytes(16)) . "@nex>";
 
         foreach ($mail->getHeaders() as $name => $value) {
             $safeName = $this->sanitizeHeader((string) $name);
@@ -104,9 +117,28 @@ final class SmtpMailer implements MailerInterface
         return implode("\r\n", $lines);
     }
 
+    private function validateEnvelopeAddress(string $email): string
+    {
+        $trimmed = trim($email);
+        if (
+            $trimmed === ''
+            || preg_match('/[\r\n\0<>]/', $trimmed) === 1
+            || filter_var($trimmed, FILTER_VALIDATE_EMAIL) === false
+        ) {
+            throw new InvalidArgumentException("Invalid or unsafe SMTP envelope address: [{$email}]");
+        }
+
+        return $trimmed;
+    }
+
+    private function escapeQuotedDisplayName(string $name): string
+    {
+        return str_replace(['\\', '"'], ['\\\\', '\\"'], $name);
+    }
+
     private function sanitizeHeader(string $value): string
     {
-        return str_replace(["\r", "\n"], '', $value);
+        return str_replace(["\r", "\n", "\0"], '', $value);
     }
 
     private function buildBody(Mailable $mail, string $boundary): string
@@ -133,7 +165,8 @@ final class SmtpMailer implements MailerInterface
     /** @return resource */
     private function connect(): mixed
     {
-        $scheme = $this->tls ? 'tls' : 'tcp';
+        // Use implicit TLS only for SMTPS port 465; port 587/25 negotiate STARTTLS after EHLO
+        $scheme = ($this->tls && $this->port === 465) ? 'tls' : 'tcp';
         $socket = stream_socket_client(
             "{$scheme}://{$this->host}:{$this->port}",
             $errno,
@@ -144,6 +177,8 @@ final class SmtpMailer implements MailerInterface
         if ($socket === false) {
             throw new RuntimeException("SMTP connection failed to {$this->host}:{$this->port} — {$errstr} (errno: {$errno})");
         }
+
+        stream_set_timeout($socket, $this->timeout);
 
         return $socket;
     }
@@ -159,7 +194,25 @@ final class SmtpMailer implements MailerInterface
     /** @param resource $socket */
     private function smtpStartTls(mixed $socket): void
     {
-        // TLS is handled at connection level for port 587 via tls:// scheme
+        if (!$this->tls || $this->port === 465) {
+            return;
+        }
+
+        $this->sendCommand($socket, 'STARTTLS');
+        $this->readResponse($socket, 220);
+
+        $crypto = stream_socket_enable_crypto(
+            $socket,
+            true,
+            STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
+        );
+
+        if ($crypto !== true) {
+            throw new RuntimeException("SMTP STARTTLS negotiation failed for {$this->host}:{$this->port}.");
+        }
+
+        $this->sendCommand($socket, 'EHLO nex');
+        $this->readResponse($socket, 250);
     }
 
     /** @param resource $socket */
@@ -195,9 +248,10 @@ final class SmtpMailer implements MailerInterface
     {
         $this->sendCommand($socket, "DATA");
         $this->readResponse($socket, 354);
-        // Dot-stuff: lines starting with '.' must be doubled
-        $message = str_replace("\n.", "\n..", $message);
-        fwrite($socket, $message . "\r\n.\r\n");
+        // Normalize CRLF endings and dot-stuff every line starting with '.'
+        $normalized = preg_replace('/\r\n|\r|\n/', "\r\n", $message) ?? $message;
+        $stuffed = preg_replace('/^\./m', '..', $normalized) ?? $normalized;
+        fwrite($socket, $stuffed . "\r\n.\r\n");
         $this->readResponse($socket, 250);
     }
 

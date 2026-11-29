@@ -195,4 +195,32 @@ final class SchedulerTest extends TestCase
         $schedule->tick();
         $this->assertTrue($executed);
     }
+
+    public function test_lock_path_stays_inside_configured_lock_dir_after_cron(): void
+    {
+        $task = ScheduledTask::call(fn () => null, 'my-task', $this->lockDir)
+            ->dailyAt('02:00')
+            ->withoutOverlapping();
+
+        $this->assertStringStartsWith($this->lockDir . '/', $task->getLockPath());
+    }
+
+    public function test_command_rejects_shell_metacharacters(): void
+    {
+        $task = ScheduledTask::command('echo hi; rm -rf /', $this->lockDir);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $task->run();
+    }
+
+    public function test_cron_lists_ranges_steps_and_sunday_alias(): void
+    {
+        // Sunday (0) at 10:02 matching "2-6/2 10 * * 1-5,7"
+        $sunday = new DateTimeImmutable('2024-01-14 10:02:00');
+        $task = ScheduledTask::call(fn () => null, 'complex', $this->lockDir)->cron('2-6/2 10 * * 1-5,7');
+        $this->assertTrue($task->isDue($sunday));
+
+        $oddMin = new DateTimeImmutable('2024-01-14 10:03:00');
+        $this->assertFalse($task->isDue($oddMin));
+    }
 }

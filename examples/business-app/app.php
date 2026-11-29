@@ -85,7 +85,7 @@ class InvoiceReadyNotification extends Notification {
 }
 
 // 4. Background Job
-class FinalizeInvoiceJob {
+class FinalizeInvoiceJob implements \Nex\Queue\Contracts\JobInterface {
     public function __construct(public int $invoiceId) {}
     public function handle(): void {
         echo "  [Queue Worker] Finalizing invoice #{$this->invoiceId}...\n";

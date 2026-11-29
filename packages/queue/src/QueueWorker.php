@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nex\Queue;
 
+use Nex\Queue\Contracts\JobInterface;
 use Nex\Queue\Contracts\QueueInterface;
 use Throwable;
 
@@ -19,11 +20,15 @@ final class QueueWorker
 {
     private bool $shouldStop = false;
 
+    /**
+     * @param list<class-string> $allowedJobs Optional explicit allowlist of job classes alongside JobInterface
+     */
     public function __construct(
         private readonly QueueInterface $queue,
         private readonly ?\Nex\Container\Container $container = null,
         private readonly int $sleep = 1,
         private readonly int $backoffSeconds = 5,
+        private readonly array $allowedJobs = [],
     ) {}
 
     public function stop(): void
@@ -44,20 +49,37 @@ final class QueueWorker
 
         $jobClass = $job->getJobClass();
 
-        if (!class_exists($jobClass)) {
+        if ($jobClass === '' || !class_exists($jobClass)) {
             $this->queue->fail($job, "Job class [$jobClass] does not exist.");
+            return true;
+        }
+
+        $ref = new \ReflectionClass($jobClass);
+        if (!$ref->implementsInterface(JobInterface::class) && !in_array($jobClass, $this->allowedJobs, true)) {
+            $this->queue->fail($job, "Job class [$jobClass] is not permitted: must implement " . JobInterface::class . " or be in allowedJobs.");
+            return true;
+        }
+
+        if (!$ref->hasMethod('handle') || !$ref->getMethod('handle')->isPublic()) {
+            $this->queue->fail($job, "Job class [$jobClass] does not expose a public handle() method.");
             return true;
         }
 
         try {
             // Reconstruct the job instance from its serialized payload data
-            $ref = new \ReflectionClass($jobClass);
             $data = $job->getPayload()['data'] ?? [];
             $instance = $ref->newInstanceWithoutConstructor();
 
-            foreach ($data as $property => $value) {
-                if ($ref->hasProperty($property)) {
+            if (is_array($data)) {
+                foreach ($data as $property => $value) {
+                    if (!is_string($property) || !$ref->hasProperty($property)) {
+                        continue;
+                    }
                     $prop = $ref->getProperty($property);
+                    // Only hydrate instance public properties (prevent static/private injection)
+                    if ($prop->isStatic() || !$prop->isPublic()) {
+                        continue;
+                    }
                     $prop->setValue($instance, $value);
                 }
             }
@@ -77,9 +99,10 @@ final class QueueWorker
             if ($maxAttempts > 0 && $attempts >= $maxAttempts) {
                 $this->queue->fail($job, $e->getMessage());
             } else {
-                // Exponential backoff: 5, 10, 20, ...
-                $delay = $this->backoffSeconds * (2 ** ($attempts - 1));
-                $this->queue->release($job, min($delay, 300));
+                // Exponential backoff: 5, 10, 20, ... clamped to avoid float overflow / negative shift
+                $exponent = min(max(0, $attempts - 1), 10);
+                $delay = $this->backoffSeconds * (2 ** $exponent);
+                $this->queue->release($job, (int) min($delay, 300));
             }
         }
 

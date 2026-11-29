@@ -37,7 +37,9 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-final class {$name}
+use Nex\Queue\Contracts\JobInterface;
+
+final class {$name} implements JobInterface
 {
     public function __construct(
         // Add your job constructor parameters here (serializable values only)

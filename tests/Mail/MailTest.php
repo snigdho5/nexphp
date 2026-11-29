@@ -84,4 +84,15 @@ final class MailTest extends TestCase
         $this->mailer->reset();
         $this->assertCount(0, $this->mailer->getSentMails());
     }
+
+    public function test_smtp_mailer_rejects_crlf_injection_in_envelope_address(): void
+    {
+        $mailer = new \Nex\Mail\SmtpMailer(host: '127.0.0.1', port: 2525, tls: false, fromEmail: 'sender@example.com');
+        $mail = (new Mailable())
+            ->to("victim@example.com>\r\nRCPT TO:<attacker@evil.com")
+            ->subject('Test');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $mailer->send($mail);
+    }
 }

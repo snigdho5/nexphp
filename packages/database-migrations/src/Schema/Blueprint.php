@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nex\Database\Migrations\Schema;
 
+use InvalidArgumentException;
 use Nex\Database\Contracts\ConnectionInterface;
 
 class Blueprint
@@ -15,6 +16,14 @@ class Blueprint
 
     public function __construct(public string $table)
     {
+        self::assertValidIdentifier($table);
+    }
+
+    public static function assertValidIdentifier(string $identifier): void
+    {
+        if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\z/', $identifier)) {
+            throw new InvalidArgumentException("Invalid database identifier: [{$identifier}]");
+        }
     }
 
     public function id(string $name = 'id'): ColumnDefinition
@@ -62,6 +71,12 @@ class Blueprint
 
     public function toSql(ConnectionInterface $connection): string
     {
+        self::assertValidIdentifier($this->table);
+
+        if (empty($this->columns)) {
+            throw new InvalidArgumentException("Cannot compile CREATE TABLE for [{$this->table}] with no columns.");
+        }
+
         $driver = $connection->driverName();
         $definitions = [];
 
@@ -75,6 +90,7 @@ class Blueprint
 
     private function compileColumn(ColumnDefinition $col, string $driver): string
     {
+        self::assertValidIdentifier($col->name);
         $name = $driver === 'mysql' ? "`{$col->name}`" : "\"{$col->name}\"";
 
         if ($col->type === 'id') {
@@ -105,6 +121,10 @@ class Blueprint
 
         $sql = "$name $type";
 
+        if ($col->primary) {
+            $sql .= ' PRIMARY KEY';
+        }
+
         if (!$col->nullable) {
             $sql .= ' NOT NULL';
         }
@@ -114,7 +134,18 @@ class Blueprint
         }
 
         if ($col->hasDefault) {
-            $default = is_string($col->default) ? "'{$col->default}'" : ($col->default === null ? 'NULL' : (string) $col->default);
+            if (is_string($col->default)) {
+                $escaped = str_replace("'", "''", $col->default);
+                $default = "'{$escaped}'";
+            } elseif (is_bool($col->default)) {
+                $default = $driver === 'pgsql'
+                    ? ($col->default ? 'TRUE' : 'FALSE')
+                    : ($col->default ? '1' : '0');
+            } elseif ($col->default === null) {
+                $default = 'NULL';
+            } else {
+                $default = (string) $col->default;
+            }
             $sql .= " DEFAULT $default";
         }
 

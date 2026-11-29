@@ -70,6 +70,10 @@ class AuthTest extends TestCase
 
         $this->assertTrue($this->provider->validateCredentials($user, ['password' => 'secret123']));
         $this->assertFalse($this->provider->validateCredentials($user, ['password' => 'wrongpass']));
+
+        // Empty or password-only credentials must fail closed and NOT return first DB user
+        $this->assertNull($this->provider->retrieveByCredentials([]));
+        $this->assertNull($this->provider->retrieveByCredentials(['password' => 'secret123']));
     }
 
     public function testTokenGuardAuthentication(): void

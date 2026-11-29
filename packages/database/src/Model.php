@@ -19,6 +19,11 @@ abstract class Model implements JsonSerializable
     protected array $fillable = [];
 
     /**
+     * @var list<string>
+     */
+    protected array $hidden = [];
+
+    /**
      * @var array<string, mixed>
      */
     protected array $attributes = [];
@@ -87,12 +92,18 @@ abstract class Model implements JsonSerializable
     }
 
     /**
+     * Mass-assign attributes. Fails closed unless keys are explicitly listed in $fillable.
+     *
      * @param array<string, mixed> $attributes
      */
     public function fill(array $attributes): static
     {
+        if (empty($this->fillable)) {
+            return $this;
+        }
+
         foreach ($attributes as $key => $value) {
-            if (empty($this->fillable) || in_array($key, $this->fillable, true)) {
+            if (in_array($key, $this->fillable, true)) {
                 $this->attributes[$key] = $value;
             }
         }
@@ -105,16 +116,30 @@ abstract class Model implements JsonSerializable
         $pk = static::$primaryKey;
 
         if ($this->exists) {
+            if (!isset($this->attributes[$pk])) {
+                return false;
+            }
+
             $updateData = $this->attributes;
             unset($updateData[$pk]);
+
+            if (empty($updateData)) {
+                return true;
+            }
 
             $affected = static::query()->where($pk, $this->attributes[$pk])->update($updateData);
             return $affected > 0;
         }
 
+        if (empty($this->attributes)) {
+            return false;
+        }
+
         $id = static::query()->insertGetId($this->attributes);
         if ($id !== false) {
-            $this->attributes[$pk] = $id;
+            if (!isset($this->attributes[$pk])) {
+                $this->attributes[$pk] = $id;
+            }
             $this->exists = true;
             return true;
         }
@@ -131,9 +156,12 @@ abstract class Model implements JsonSerializable
         }
 
         $affected = static::query()->where($pk, $this->attributes[$pk])->delete();
-        $this->exists = false;
+        if ($affected > 0) {
+            $this->exists = false;
+            return true;
+        }
 
-        return $affected > 0;
+        return false;
     }
 
     public function __get(string $key): mixed
@@ -156,7 +184,11 @@ abstract class Model implements JsonSerializable
      */
     public function toArray(): array
     {
-        return $this->attributes;
+        if (empty($this->hidden)) {
+            return $this->attributes;
+        }
+
+        return array_diff_key($this->attributes, array_flip($this->hidden));
     }
 
     public function jsonSerialize(): array
