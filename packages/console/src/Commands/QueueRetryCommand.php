@@ -23,7 +23,13 @@ class QueueRetryCommand extends Command
         $db = $this->app->make(\Nex\Database\Contracts\ConnectionInterface::class);
         $dbQueue = new DatabaseQueue($db);
         $dbQueue->createTables();
-        $dbQueue->retryFailedJob($id);
+
+        try {
+            $dbQueue->retryFailedJob($id);
+        } catch (\RuntimeException $e) {
+            $this->output->error($e->getMessage());
+            return 1;
+        }
 
         $this->output->success("Job [{$id}] queued for retry.");
         return 0;

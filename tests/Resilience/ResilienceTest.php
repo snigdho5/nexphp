@@ -132,4 +132,24 @@ final class ResilienceTest extends TestCase
         // Should not have retried
         $this->assertSame(1, $attempts);
     }
+
+    public function test_circuit_state_autoloads_and_retry_validates_arguments(): void
+    {
+        $this->assertSame('closed', CircuitState::CLOSED->value);
+        $this->assertSame('open', CircuitState::OPEN->value);
+        $this->assertSame('half_open', CircuitState::HALF_OPEN->value);
+
+        foreach ([
+            ['maxAttempts' => 0, 'initialDelayMs' => 1, 'multiplier' => 2.0],
+            ['maxAttempts' => 2, 'initialDelayMs' => -1, 'multiplier' => 2.0],
+            ['maxAttempts' => 2, 'initialDelayMs' => 1, 'multiplier' => 0.5],
+        ] as $args) {
+            try {
+                Retry::run(fn () => 'ok', ...$args);
+                $this->fail('Expected InvalidArgumentException for invalid Retry args.');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

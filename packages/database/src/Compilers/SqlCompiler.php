@@ -15,6 +15,10 @@ class SqlCompiler
         '&', '|', '^', '<<', '>>',
     ];
 
+    protected const array ALLOWED_AGGREGATE_FUNCTIONS = [
+        'COUNT', 'SUM', 'AVG', 'MIN', 'MAX',
+    ];
+
     public function __construct(protected string $driver = 'sqlite')
     {
     }
@@ -25,14 +29,20 @@ class SqlCompiler
             return '*';
         }
 
-        if (str_contains($value, ' as ')) {
-            [$target, $alias] = explode(' as ', $value, 2);
-            return $this->wrap(trim($target)) . ' AS ' . $this->wrap(trim($alias));
+        if (preg_match('/\s+as\s+/i', $value)) {
+            $parts = preg_split('/\s+as\s+/i', $value, 2);
+            if ($parts !== false && count($parts) === 2) {
+                return $this->wrap(trim($parts[0])) . ' AS ' . $this->wrap(trim($parts[1]));
+            }
         }
 
-        if (preg_match('/^([a-zA-Z_][a-zA-Z0-9_]*)\((.*?)\)$/i', $value, $matches)) {
+        if (preg_match('/^([a-zA-Z_][a-zA-Z0-9_]*)\((.*?)\)\z/i', $value, $matches)) {
             $func = strtoupper($matches[1]);
-            $arg = $matches[2] === '*' ? '*' : $this->wrap(trim($matches[2]));
+            if (!in_array($func, self::ALLOWED_AGGREGATE_FUNCTIONS, true)) {
+                throw new InvalidArgumentException("Disallowed SQL function in column expression: [{$func}]");
+            }
+            $inner = trim($matches[2]);
+            $arg = $inner === '*' ? '*' : $this->wrap($inner);
             return "$func($arg)";
         }
 
@@ -41,8 +51,8 @@ class SqlCompiler
             return implode('.', array_map([$this, 'wrap'], $parts));
         }
 
-        // Validate identifier against injection
-        if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $value)) {
+        // Validate identifier against injection (\z prevents trailing newline bypass)
+        if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\z/', $value)) {
             throw new InvalidArgumentException("Invalid database identifier: [$value]");
         }
 
@@ -75,13 +85,20 @@ class SqlCompiler
         if (!empty($orders)) {
             $orderParts = [];
             foreach ($orders as $order) {
-                $orderParts[] = $this->wrap($order['column']) . ' ' . strtoupper($order['direction']);
+                $dir = strtoupper((string) $order['direction']);
+                if ($dir !== 'ASC' && $dir !== 'DESC') {
+                    throw new InvalidArgumentException("Invalid ORDER BY direction: [{$order['direction']}]");
+                }
+                $orderParts[] = $this->wrap($order['column']) . ' ' . $dir;
             }
             $sql .= ' ORDER BY ' . implode(', ', $orderParts);
         }
 
         if ($limit !== null) {
             $sql .= " LIMIT $limit";
+        } elseif ($offset !== null) {
+            // SQLite and MySQL require LIMIT when OFFSET is specified
+            $sql .= $this->driver === 'mysql' ? ' LIMIT 18446744073709551615' : ($this->driver === 'sqlite' ? ' LIMIT -1' : '');
         }
 
         if ($offset !== null) {
@@ -96,6 +113,10 @@ class SqlCompiler
      */
     public function compileInsert(string $table, array $values): string
     {
+        if (empty($values)) {
+            throw new InvalidArgumentException("Cannot compile INSERT into [{$table}] with empty values.");
+        }
+
         $columns = array_keys($values);
         $wrappedCols = implode(', ', array_map([$this, 'wrap'], $columns));
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
@@ -109,6 +130,10 @@ class SqlCompiler
      */
     public function compileUpdate(string $table, array $values, array $wheres): string
     {
+        if (empty($values)) {
+            throw new InvalidArgumentException("Cannot compile UPDATE on [{$table}] with empty values.");
+        }
+
         $assignments = [];
         foreach (array_keys($values) as $col) {
             $assignments[] = $this->wrap($col) . ' = ?';
@@ -151,7 +176,9 @@ class SqlCompiler
                 'basic' => $this->compileBasicWhere($col, (string) $where['operator']),
                 'null' => "$col IS NULL",
                 'not_null' => "$col IS NOT NULL",
-                'in' => "$col IN (" . implode(', ', array_fill(0, count($where['values'] ?? []), '?')) . ")",
+                'in' => empty($where['values'])
+                    ? '1 = 0'
+                    : "$col IN (" . implode(', ', array_fill(0, count($where['values']), '?')) . ")",
                 default => throw new InvalidArgumentException("Unknown where clause type: {$where['type']}"),
             };
 

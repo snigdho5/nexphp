@@ -200,6 +200,52 @@ PHP
         $this->expectException(\InvalidArgumentException::class);
         $schema->dropIfExists('users"; DROP TABLE users; --');
     }
+
+    public function testQueryBuilderWhereInEmptyCountOffsetLimitAndCompilerAllowlist(): void
+    {
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->exec('CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+        $conn = new Connection($pdo, 'sqlite');
+        $qb = (new \Nex\Database\QueryBuilder($conn))->from('items');
+
+        $qb->insert(['name' => 'Alpha']);
+        $id = $qb->insertGetId(['name' => 'Beta']);
+        $this->assertNotEmpty($id);
+
+        // Empty whereIn compiles to 1 = 0
+        $emptySql = (new \Nex\Database\QueryBuilder($conn))->from('items')->whereIn('id', [])->toSql();
+        $this->assertStringContainsString('1 = 0', $emptySql);
+        $this->assertSame([], (new \Nex\Database\QueryBuilder($conn))->from('items')->whereIn('id', [])->get());
+
+        // count() resets orders, limit, offset
+        $total = (new \Nex\Database\QueryBuilder($conn))
+            ->from('items')
+            ->orderBy('id', 'DESC')
+            ->limit(1)
+            ->offset(1)
+            ->count();
+        $this->assertSame(2, $total);
+
+        // OFFSET without LIMIT emits LIMIT -1 on sqlite
+        $offsetSql = (new \Nex\Database\QueryBuilder($conn))->from('items')->offset(5)->toSql();
+        $this->assertStringContainsString('LIMIT -1 OFFSET 5', $offsetSql);
+
+        // Case-insensitive AS and allowed aggregate function
+        $compiler = new \Nex\Database\Compilers\SqlCompiler('sqlite');
+        $this->assertSame('COUNT(*) AS "total"', $compiler->wrap('COUNT(*) as total'));
+
+        // Empty insert throws InvalidArgumentException
+        try {
+            $compiler->compileInsert('items', []);
+            $this->fail('Expected InvalidArgumentException for empty insert.');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Disallowed SQL function throws InvalidArgumentException
+        $this->expectException(\InvalidArgumentException::class);
+        $compiler->wrap('SLEEP(1)');
+    }
 }
 
 class UserModel extends Model

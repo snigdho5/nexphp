@@ -105,6 +105,17 @@ class RouterTest extends TestCase
         $taggedRes = $this->router->dispatch(new ServerRequest('GET', '/tagged'));
         $this->assertSame('{"tagged":"yes"}', (string) $taggedRes->getBody());
     }
+
+    public function testStaticRouteDotsAreEscapedAndDoNotMatchArbitraryChars(): void
+    {
+        $this->router->get('/v1.0/users', fn () => new \Nex\Http\Responses\JsonResponse(['version' => '1.0']));
+
+        $match = $this->router->dispatch(new ServerRequest('GET', '/v1.0/users'));
+        $this->assertSame(200, $match->getStatusCode());
+
+        $this->expectException(RouteNotFoundException::class);
+        $this->router->dispatch(new ServerRequest('GET', '/v1X0/users'));
+    }
 }
 
 #[RouteAttr(path: '/api')]

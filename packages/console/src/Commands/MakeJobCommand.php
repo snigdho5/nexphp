@@ -18,6 +18,10 @@ class MakeJobCommand extends Command
             $this->output->error('Job name is required. Usage: nex make:job SendWelcomeEmail');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid job class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Jobs');
         if (!is_dir($dir)) {

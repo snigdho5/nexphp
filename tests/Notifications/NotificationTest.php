@@ -110,4 +110,35 @@ final class NotificationTest extends TestCase
         $user = new UserEntity(2, 'test@example.com', 'Test');
         $this->sender->send($user, $badNotification);
     }
+
+    public function test_custom_channel_registry_and_mail_auto_populates_recipient(): void
+    {
+        $captured = [];
+        $this->sender->registerChannel('sms', function (object $notifiable, Notification $notification) use (&$captured): void {
+            $captured[] = [$notifiable->email, $notification::class];
+        });
+
+        $notification = new class extends Notification {
+            public function via(object $notifiable): array
+            {
+                return ['mail', 'sms'];
+            }
+
+            public function toMail(object $notifiable): Mailable
+            {
+                return (new Mailable())
+                    ->subject('Auto Recipient')
+                    ->html('<p>Hello</p>');
+            }
+        };
+
+        $user = new UserEntity(3, 'auto@example.com', 'Auto User');
+        $this->sender->send($user, $notification);
+
+        $sentMails = $this->mailer->getSentMails();
+        $this->assertCount(1, $sentMails);
+        $this->assertSame([['email' => 'auto@example.com', 'name' => 'Auto User']], $sentMails[0]->getTo());
+        $this->assertCount(1, $captured);
+        $this->assertSame('auto@example.com', $captured[0][0]);
+    }
 }

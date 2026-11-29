@@ -142,14 +142,26 @@ class Route implements RouteInterface
     {
         $this->parameterNames = [];
 
-        $pattern = preg_replace_callback('/\{([a-zA-Z_][a-zA-Z0-9_-]*)\}/', function ($matches) {
-            $paramName = $matches[1];
-            $this->parameterNames[] = $paramName;
-            $constraint = $this->constraints[$paramName] ?? '[^/]+';
+        $segments = preg_split('/(\{[a-zA-Z_][a-zA-Z0-9_]*\})/', $this->path, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $pattern = '';
 
-            return '(?P<' . $paramName . '>' . $constraint . ')';
-        }, $this->path);
+        foreach ($segments ?: [$this->path] as $segment) {
+            if (preg_match('/^\{([a-zA-Z_][a-zA-Z0-9_]*)\}\z/', $segment, $matches)) {
+                $paramName = $matches[1];
+                $this->parameterNames[] = $paramName;
+                $rawConstraint = $this->constraints[$paramName] ?? '[^/]+';
+                $constraint = str_replace('#', '\\#', $rawConstraint);
+                $pattern .= '(?P<' . $paramName . '>' . $constraint . ')';
+            } else {
+                $pattern .= preg_quote($segment, '#');
+            }
+        }
 
-        $this->compiledRegex = '#^' . $pattern . '$#u';
+        $regex = '#^' . $pattern . '$#u';
+        if (@preg_match($regex, '') === false) {
+            throw new \InvalidArgumentException("Invalid route pattern or constraint for path [{$this->path}].");
+        }
+
+        $this->compiledRegex = $regex;
     }
 }

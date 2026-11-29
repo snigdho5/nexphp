@@ -4,14 +4,8 @@ declare(strict_types=1);
 
 namespace Nex\Resilience;
 
+use InvalidArgumentException;
 use Throwable;
-
-enum CircuitState: string
-{
-    case CLOSED = 'closed';
-    case OPEN = 'open';
-    case HALF_OPEN = 'half_open';
-}
 
 /**
  * Circuit Breaker pattern for protecting against cascading failures of external dependencies.
@@ -26,20 +20,30 @@ final class CircuitBreaker
     private CircuitState $state = CircuitState::CLOSED;
     private int $failureCount = 0;
     private int $successCount = 0;
-    private ?int $trippedAt = null;
+    private ?int $trippedAtNs = null;
 
     /**
      * @param string $service Service identifier
-     * @param int $failureThreshold Number of consecutive failures to trip the circuit
-     * @param int $resetTimeoutSeconds Seconds to wait before transitioning from OPEN to HALF_OPEN
-     * @param int $successThreshold Number of successes in HALF_OPEN to return to CLOSED
+     * @param int $failureThreshold Number of consecutive failures to trip the circuit (>= 1)
+     * @param int $resetTimeoutSeconds Seconds to wait before transitioning from OPEN to HALF_OPEN (>= 0)
+     * @param int $successThreshold Number of successes in HALF_OPEN to return to CLOSED (>= 1)
      */
     public function __construct(
         private readonly string $service,
         private readonly int $failureThreshold = 5,
         private readonly int $resetTimeoutSeconds = 30,
         private readonly int $successThreshold = 2,
-    ) {}
+    ) {
+        if ($this->failureThreshold < 1) {
+            throw new InvalidArgumentException('CircuitBreaker failureThreshold must be at least 1.');
+        }
+        if ($this->resetTimeoutSeconds < 0) {
+            throw new InvalidArgumentException('CircuitBreaker resetTimeoutSeconds cannot be negative.');
+        }
+        if ($this->successThreshold < 1) {
+            throw new InvalidArgumentException('CircuitBreaker successThreshold must be at least 1.');
+        }
+    }
 
     /**
      * Execute an action protected by the circuit breaker.
@@ -54,7 +58,8 @@ final class CircuitBreaker
         $this->evaluateState();
 
         if ($this->state === CircuitState::OPEN) {
-            $retryAfter = max(1, ($this->trippedAt + $this->resetTimeoutSeconds) - time());
+            $elapsedSec = $this->trippedAtNs !== null ? (int) ((hrtime(true) - $this->trippedAtNs) / 1_000_000_000) : 0;
+            $retryAfter = max(1, $this->resetTimeoutSeconds - $elapsedSec);
             throw new CircuitBreakerOpenException($this->service, $retryAfter);
         }
 
@@ -79,13 +84,14 @@ final class CircuitBreaker
         $this->state = CircuitState::CLOSED;
         $this->failureCount = 0;
         $this->successCount = 0;
-        $this->trippedAt = null;
+        $this->trippedAtNs = null;
     }
 
     private function evaluateState(): void
     {
-        if ($this->state === CircuitState::OPEN && $this->trippedAt !== null) {
-            if ((time() - $this->trippedAt) >= $this->resetTimeoutSeconds) {
+        if ($this->state === CircuitState::OPEN && $this->trippedAtNs !== null) {
+            $timeoutNs = $this->resetTimeoutSeconds * 1_000_000_000;
+            if ((hrtime(true) - $this->trippedAtNs) >= $timeoutNs) {
                 $this->state = CircuitState::HALF_OPEN;
                 $this->successCount = 0;
             }
@@ -111,7 +117,7 @@ final class CircuitBreaker
 
         if ($this->state === CircuitState::HALF_OPEN || $this->failureCount >= $this->failureThreshold) {
             $this->state = CircuitState::OPEN;
-            $this->trippedAt = time();
+            $this->trippedAtNs = hrtime(true);
         }
     }
 }

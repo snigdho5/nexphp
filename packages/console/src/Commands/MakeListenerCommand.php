@@ -18,6 +18,10 @@ class MakeListenerCommand extends Command
             $this->output->error('Listener name is required. Usage: nex make:listener SendWelcomeEmailListener');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid listener class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Listeners');
         if (!is_dir($dir)) {

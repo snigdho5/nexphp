@@ -13,8 +13,9 @@ class ServeCommand extends Command
 
     public function execute(array $args = []): int
     {
-        $host = $args['host'] ?? '127.0.0.1';
-        $port = $args['port'] ?? '8000';
+        $parsed = $this->parseOptions($args);
+        $host = (string) ($args['host'] ?? $parsed['options']['host'] ?? '127.0.0.1');
+        $port = (string) ($args['port'] ?? $parsed['options']['port'] ?? '8000');
         $publicPath = $this->app->basePath('public');
 
         if (!is_dir($publicPath)) {

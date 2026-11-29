@@ -18,6 +18,10 @@ class MakeProviderCommand extends Command
             $this->output->error('Provider name is required. Usage: nex make:provider AppServiceProvider');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid provider class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Providers');
         if (!is_dir($dir)) {

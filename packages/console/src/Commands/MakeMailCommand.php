@@ -18,6 +18,10 @@ class MakeMailCommand extends Command
             $this->output->error('Mail name is required. Usage: nex make:mail WelcomeMail');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid mail class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Mail');
         if (!is_dir($dir)) {

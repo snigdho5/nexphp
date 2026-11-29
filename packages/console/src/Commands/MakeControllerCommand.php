@@ -18,6 +18,10 @@ class MakeControllerCommand extends Command
             $this->output->error('Controller name is required. Usage: nex make:controller UserController');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid controller class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Controllers');
         if (!is_dir($dir)) {

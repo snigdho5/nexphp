@@ -19,6 +19,11 @@ class NewCommand extends Command
             return 1;
         }
 
+        if (!$this->isValidProjectName($projectName)) {
+            $this->output->error("Invalid project name [{$projectName}]. Use lowercase alphanumeric characters, dashes, dots, or underscores.");
+            return 1;
+        }
+
         $targetDir = getcwd() . DIRECTORY_SEPARATOR . $projectName;
         if (is_dir($targetDir)) {
             $this->output->error("Directory [{$projectName}] already exists.");
@@ -35,6 +40,7 @@ class NewCommand extends Command
             $targetDir . '/app/Jobs',
             $targetDir . '/app/Events',
             $targetDir . '/app/Listeners',
+            $targetDir . '/bin',
             $targetDir . '/config',
             $targetDir . '/database/migrations',
             $targetDir . '/public',
@@ -197,6 +203,29 @@ final class ExampleTest extends TestCase
 }
 PHP;
         file_put_contents($targetDir . '/tests/ExampleTest.php', $exampleTest);
+
+        // 8. bin/nex CLI entrypoint
+        $binNex = <<<'PHP'
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+use Nex\Console\ConsoleApplication;
+use Nex\Foundation\Application;
+
+$app = Application::create(dirname(__DIR__));
+if (file_exists(dirname(__DIR__) . '/routes/api.php')) {
+    require_once dirname(__DIR__) . '/routes/api.php';
+}
+
+$console = new ConsoleApplication($app);
+exit($console->run($argv));
+PHP;
+        file_put_contents($targetDir . '/bin/nex', $binNex);
+        @chmod($targetDir . '/bin/nex', 0755);
 
         $this->output->success("Application created in [{$projectName}].");
         $this->output->writeln();

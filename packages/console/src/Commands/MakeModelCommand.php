@@ -18,6 +18,10 @@ class MakeModelCommand extends Command
             $this->output->error('Model name is required. Usage: nex make:model Post');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid model class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Models');
         if (!is_dir($dir)) {
@@ -25,6 +29,10 @@ class MakeModelCommand extends Command
         }
 
         $filePath = "$dir/$name.php";
+        if (file_exists($filePath)) {
+            $this->output->error("Model [{$name}] already exists.");
+            return 1;
+        }
         $template = <<<PHP
 <?php
 

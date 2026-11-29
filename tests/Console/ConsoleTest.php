@@ -102,6 +102,33 @@ final class ConsoleTest extends TestCase
         $this->assertStringContainsString('migrate', $output);
     }
 
+    public function test_make_controller_rejects_path_traversal_and_new_creates_bin_nex(): void
+    {
+        ob_start();
+        $console = new ConsoleApplication($this->app, new Output());
+        $exitCode = $console->run(['bin/nex', 'make:controller', '../../evil']);
+        ob_end_clean();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertFileDoesNotExist($this->tempDir . '/evil.php');
+
+        $prevCwd = getcwd() ?: $this->tempDir;
+        $scratchCwd = $this->tempDir . '/workspace';
+        mkdir($scratchCwd, 0755, true);
+        chdir($scratchCwd);
+
+        try {
+            ob_start();
+            $exitNew = $console->run(['bin/nex', 'new', 'demo-app']);
+            ob_end_clean();
+
+            $this->assertSame(0, $exitNew);
+            $this->assertFileExists($scratchCwd . '/demo-app/bin/nex');
+        } finally {
+            chdir($prevCwd);
+        }
+    }
+
     private function deleteRecursive(string $dir): void
     {
         if (!is_dir($dir)) {

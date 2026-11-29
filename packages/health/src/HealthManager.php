@@ -28,7 +28,7 @@ final class HealthManager
      * Liveness check: confirms the PHP runtime/worker is alive.
      * Fast, lightweight, has no external service dependencies.
      *
-     * @return array{status: 'ok', timestamp: int, uptime: float}
+     * @return array{status: 'ok', timestamp: int, memory_mb: float}
      */
     public function liveness(): array
     {
@@ -51,7 +51,11 @@ final class HealthManager
         $results = [];
 
         foreach ($this->checks as $name => $check) {
-            $result = $check->check();
+            try {
+                $result = $check->check();
+            } catch (\Throwable $e) {
+                $result = HealthCheckResult::critical($name, 'Health check failed with an unexpected error.');
+            }
             $results[$name] = $result->toArray();
 
             if ($result->status === 'critical') {

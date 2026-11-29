@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nex\Resilience;
 
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -23,6 +24,7 @@ final class Retry
      * @param float $multiplier Multiplier for exponential backoff (default: 2.0)
      * @param float $jitterFactor Random jitter percentage (0.0 - 1.0, default: 0.2)
      * @param ?callable(Throwable):bool $when Optional predicate returning true if error should be retried
+     * @param int $maxDelayMs Maximum delay cap in milliseconds (default: 30000ms)
      * @return T
      * @throws Throwable The last encountered exception if all attempts fail
      */
@@ -33,9 +35,23 @@ final class Retry
         float $multiplier = 2.0,
         float $jitterFactor = 0.2,
         ?callable $when = null,
+        int $maxDelayMs = 30000,
     ): mixed {
+        if ($maxAttempts < 1) {
+            throw new InvalidArgumentException('Retry maxAttempts must be at least 1.');
+        }
+        if ($initialDelayMs < 0 || $maxDelayMs < 0) {
+            throw new InvalidArgumentException('Retry delays cannot be negative.');
+        }
+        if ($multiplier < 1.0) {
+            throw new InvalidArgumentException('Retry multiplier must be >= 1.0.');
+        }
+        if ($jitterFactor < 0.0 || $jitterFactor > 1.0) {
+            throw new InvalidArgumentException('Retry jitterFactor must be between 0.0 and 1.0.');
+        }
+
         $attempt = 1;
-        $delayMs = $initialDelayMs;
+        $delayMs = min($initialDelayMs, $maxDelayMs);
 
         while (true) {
             try {
@@ -51,12 +67,17 @@ final class Retry
 
                 // Add random jitter: delay +/- (jitterFactor * delay)
                 $jitterRange = (int) ($delayMs * $jitterFactor);
-                $actualDelayMs = $delayMs + random_int(-$jitterRange, $jitterRange);
-                $actualDelayMs = max(1, $actualDelayMs);
+                $actualDelayMs = $jitterRange > 0
+                    ? $delayMs + random_int(-$jitterRange, $jitterRange)
+                    : $delayMs;
+                $actualDelayMs = min($maxDelayMs, max(0, $actualDelayMs));
 
-                usleep($actualDelayMs * 1000);
+                if ($actualDelayMs > 0) {
+                    usleep($actualDelayMs * 1000);
+                }
 
-                $delayMs = (int) ($delayMs * $multiplier);
+                $nextDelay = (int) round($delayMs * $multiplier);
+                $delayMs = min($maxDelayMs, max(0, $nextDelay));
                 $attempt++;
             }
         }

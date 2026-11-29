@@ -18,6 +18,10 @@ class MakeNotificationCommand extends Command
             $this->output->error('Notification name is required. Usage: nex make:notification WelcomeNotification');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid notification class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Notifications');
         if (!is_dir($dir)) {

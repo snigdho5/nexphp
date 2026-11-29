@@ -13,6 +13,7 @@ class AboutCommand extends Command
 
     public function execute(array $args = []): int
     {
+        $this->app->boot();
         $this->output->info('NexPHP Application Information');
 
         $headers = ['Component', 'Details'];

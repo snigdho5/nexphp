@@ -18,6 +18,10 @@ class MakeMiddlewareCommand extends Command
             $this->output->error('Middleware name is required. Usage: nex make:middleware EnsureApiKey');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid middleware class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Middlewares');
         if (!is_dir($dir)) {

@@ -64,9 +64,9 @@ $app->post('/api/tasks', function (ServerRequest $request) use ($db) {
     ], 201);
 });
 
-$app->get('/api/tasks/{id}', function (ServerRequest $request, array $params) use ($db) {
-    $id = (int) ($params['id'] ?? 0);
-    $rows = $db->select('SELECT * FROM tasks WHERE id = ?', [$id]);
+$app->get('/api/tasks/{id}', function (ServerRequest $request, string $id) use ($db) {
+    $taskId = (int) $id;
+    $rows = $db->select('SELECT * FROM tasks WHERE id = ?', [$taskId]);
 
     if (empty($rows)) {
         return new JsonResponse(['error' => 'Task not found'], 404);
@@ -75,9 +75,9 @@ $app->get('/api/tasks/{id}', function (ServerRequest $request, array $params) us
     return new JsonResponse(['data' => $rows[0]]);
 });
 
-$app->delete('/api/tasks/{id}', function (ServerRequest $request, array $params) use ($db) {
-    $id = (int) ($params['id'] ?? 0);
-    $db->statement('DELETE FROM tasks WHERE id = ?', [$id]);
+$app->delete('/api/tasks/{id}', function (ServerRequest $request, string $id) use ($db) {
+    $taskId = (int) $id;
+    $db->statement('DELETE FROM tasks WHERE id = ?', [$taskId]);
     return new JsonResponse(['message' => 'Task deleted']);
 });
 

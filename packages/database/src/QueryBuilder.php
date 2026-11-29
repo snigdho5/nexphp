@@ -145,6 +145,9 @@ class QueryBuilder implements QueryBuilderInterface
     {
         $clone = clone $this;
         $clone->columns = ['COUNT(*) as aggregate'];
+        $clone->orders = [];
+        $clone->limit = null;
+        $clone->offset = null;
         $result = $clone->first();
 
         return (int) ($result['aggregate'] ?? 0);
@@ -163,7 +166,9 @@ class QueryBuilder implements QueryBuilderInterface
 
     public function insertGetId(array $values): string|int|false
     {
-        $this->insert($values);
+        if (!$this->insert($values)) {
+            return false;
+        }
         $id = $this->connection->lastInsertId();
 
         if ($id !== false && is_numeric($id)) {
@@ -178,22 +183,14 @@ class QueryBuilder implements QueryBuilderInterface
         $sql = $this->compiler->compileUpdate($this->table, $values, $this->wheres);
         $allBindings = array_merge(array_values($values), $this->bindings);
 
-        $pdo = $this->connection->getPdo();
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($allBindings);
-
-        return $stmt->rowCount();
+        return $this->connection->affectingStatement($sql, $allBindings);
     }
 
     public function delete(): int
     {
         $sql = $this->compiler->compileDelete($this->table, $this->wheres);
 
-        $pdo = $this->connection->getPdo();
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($this->bindings);
-
-        return $stmt->rowCount();
+        return $this->connection->affectingStatement($sql, $this->bindings);
     }
 
     public function toSql(): string

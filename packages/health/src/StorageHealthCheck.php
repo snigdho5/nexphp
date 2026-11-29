@@ -26,7 +26,6 @@ final class StorageHealthCheck implements HealthCheckInterface
         try {
             $this->filesystem->write($testFile, 'probe');
             $read = $this->filesystem->read($testFile);
-            $this->filesystem->delete($testFile);
 
             if ($read !== 'probe') {
                 return HealthCheckResult::critical($this->name, 'Storage write/read verification mismatch');
@@ -35,6 +34,12 @@ final class StorageHealthCheck implements HealthCheckInterface
             return HealthCheckResult::ok($this->name, 'Storage is writable and readable');
         } catch (Throwable $e) {
             return HealthCheckResult::critical($this->name, 'Storage check failed: unable to write or read');
+        } finally {
+            try {
+                $this->filesystem->delete($testFile);
+            } catch (Throwable) {
+                // Best-effort cleanup
+            }
         }
     }
 }

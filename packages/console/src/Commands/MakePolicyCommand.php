@@ -18,6 +18,10 @@ class MakePolicyCommand extends Command
             $this->output->error('Policy name is required. Usage: nex make:policy PostPolicy');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid policy class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Policies');
         if (!is_dir($dir)) {
@@ -25,6 +29,10 @@ class MakePolicyCommand extends Command
         }
 
         $filePath = "$dir/$name.php";
+        if (file_exists($filePath)) {
+            $this->output->error("Policy [{$name}] already exists.");
+            return 1;
+        }
         $template = <<<PHP
 <?php
 

@@ -18,7 +18,10 @@ class TestCommand extends Command
             $phpunitBin = 'phpunit';
         }
 
-        $cmd = escapeshellcmd($phpunitBin) . ' ' . implode(' ', array_map('escapeshellarg', $args));
+        $cmd = escapeshellarg($phpunitBin);
+        if (!empty($args)) {
+            $cmd .= ' ' . implode(' ', array_map('escapeshellarg', $args));
+        }
         $this->output->info("Running tests: {$cmd}");
 
         passthru($cmd, $exitCode);

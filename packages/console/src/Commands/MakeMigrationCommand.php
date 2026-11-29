@@ -18,6 +18,10 @@ class MakeMigrationCommand extends Command
             $this->output->error('Migration name is required. Usage: nex make:migration create_users_table');
             return 1;
         }
+        if (!$this->isValidMigrationName($migrationName)) {
+            $this->output->error("Invalid migration name [{$migrationName}]. Use snake_case alphanumeric characters only.");
+            return 1;
+        }
 
         $migrationDir = $this->app->basePath('database/migrations');
         if (!is_dir($migrationDir)) {
@@ -27,6 +31,10 @@ class MakeMigrationCommand extends Command
         $timestamp = date('Y_m_d_His');
         $fileName = "{$timestamp}_{$migrationName}.php";
         $filePath = $migrationDir . '/' . $fileName;
+        if (file_exists($filePath)) {
+            $this->output->error("Migration [{$fileName}] already exists.");
+            return 1;
+        }
 
         $template = <<<PHP
 <?php

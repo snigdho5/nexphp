@@ -23,10 +23,11 @@ class QueueWorkCommand extends Command
         $dbQueue = new DatabaseQueue($db);
         $dbQueue->createTables();
 
-        $worker = new QueueWorker($dbQueue);
+        $worker = new QueueWorker($dbQueue, $this->app);
 
         // Handle SIGTERM/SIGINT gracefully
-        if (function_exists('pcntl_signal')) {
+        if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {
+            pcntl_async_signals(true);
             pcntl_signal(SIGTERM, fn () => $worker->stop());
             pcntl_signal(SIGINT, fn () => $worker->stop());
         }

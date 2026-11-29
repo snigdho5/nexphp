@@ -28,7 +28,7 @@ class QueueFailedCommand extends Command
         $this->output->table(
             ['ID', 'Queue', 'Job Class', 'Failed At'],
             array_map(fn ($j) => [
-                substr((string) $j['id'], 0, 16) . '...',
+                (string) $j['id'],
                 (string) $j['queue'],
                 json_decode((string) $j['payload'], true)['job'] ?? '?',
                 date('Y-m-d H:i:s', (int) $j['failed_at']),

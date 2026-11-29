@@ -18,6 +18,10 @@ class MakeRequestCommand extends Command
             $this->output->error('Request name is required. Usage: nex make:request CreateUserRequest');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid request class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Requests');
         if (!is_dir($dir)) {
@@ -25,6 +29,10 @@ class MakeRequestCommand extends Command
         }
 
         $filePath = "$dir/$name.php";
+        if (file_exists($filePath)) {
+            $this->output->error("Request [{$name}] already exists.");
+            return 1;
+        }
         $template = <<<PHP
 <?php
 

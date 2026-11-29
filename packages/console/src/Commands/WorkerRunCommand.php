@@ -17,8 +17,9 @@ class WorkerRunCommand extends Command
     {
         $this->app->boot();
 
-        $maxRequests = isset($args['max-requests']) ? (int) $args['max-requests'] : 10000;
-        $maxMemoryMb = isset($args['max-memory']) ? (int) $args['max-memory'] : 128;
+        $parsed = $this->parseOptions($args);
+        $maxRequests = (int) ($args['max-requests'] ?? $parsed['options']['max-requests'] ?? 10000);
+        $maxMemoryMb = (int) ($args['max-memory'] ?? $parsed['options']['max-memory'] ?? 128);
 
         $config = new WorkerConfiguration(
             maxRequests: $maxRequests,

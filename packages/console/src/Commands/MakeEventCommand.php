@@ -18,6 +18,10 @@ class MakeEventCommand extends Command
             $this->output->error('Event name is required. Usage: nex make:event UserRegistered');
             return 1;
         }
+        if (!$this->isValidClassName($name)) {
+            $this->output->error("Invalid event class name [{$name}].");
+            return 1;
+        }
 
         $dir = $this->app->basePath('app/Events');
         if (!is_dir($dir)) {

@@ -84,4 +84,27 @@ final class HealthTest extends TestCase
         $this->assertSame('unhealthy', $readiness2['status']);
         $this->assertFalse($manager->isReady());
     }
+
+    public function test_health_manager_isolates_throwing_check(): void
+    {
+        $manager = new HealthManager();
+
+        $throwingCheck = new class implements HealthCheckInterface {
+            public function name(): string { return 'broken_dep'; }
+            public function check(): HealthCheckResult { throw new \RuntimeException('Connection timed out'); }
+        };
+
+        $okCheck = new class implements HealthCheckInterface {
+            public function name(): string { return 'healthy_dep'; }
+            public function check(): HealthCheckResult { return HealthCheckResult::ok('healthy_dep'); }
+        };
+
+        $manager->register($throwingCheck)->register($okCheck);
+
+        $readiness = $manager->readiness();
+        $this->assertSame('unhealthy', $readiness['status']);
+        $this->assertFalse($manager->isReady());
+        $this->assertSame('critical', $readiness['checks']['broken_dep']['status']);
+        $this->assertSame('ok', $readiness['checks']['healthy_dep']['status']);
+    }
 }

@@ -17,23 +17,37 @@ use Nex\Mail\Mailable;
  */
 final class NotificationSender
 {
+    /** @var array<string, callable(object, Notification):void> */
+    private array $customChannels = [];
+
     public function __construct(
         private readonly ?MailerInterface $mailer = null,
         private readonly ?ConnectionInterface $connection = null,
     ) {}
+
+    public function registerChannel(string $name, callable $handler): static
+    {
+        $this->customChannels[$name] = $handler;
+        return $this;
+    }
 
     public function send(object $notifiable, Notification $notification): void
     {
         $channels = $notification->via($notifiable);
 
         foreach ($channels as $channel) {
+            if (isset($this->customChannels[$channel])) {
+                ($this->customChannels[$channel])($notifiable, $notification);
+                continue;
+            }
+
             match ($channel) {
                 'mail'     => $this->sendMail($notifiable, $notification),
                 'database' => $this->sendDatabase($notifiable, $notification),
                 default    => throw new \InvalidArgumentException(
                     "Unknown notification channel [{$channel}]. " .
                     "Supported channels: 'mail', 'database'. " .
-                    "Register custom channels by extending NotificationSender."
+                    "Register custom channels via \$sender->registerChannel('{$channel}', \$handler)."
                 ),
             };
         }
@@ -57,6 +71,10 @@ final class NotificationSender
 
         /** @var Mailable $mail */
         $mail = $notification->toMail($notifiable);
+        if (empty($mail->getTo()) && isset($notifiable->email) && is_string($notifiable->email) && $notifiable->email !== '') {
+            $name = isset($notifiable->name) && is_string($notifiable->name) ? $notifiable->name : '';
+            $mail->to($notifiable->email, $name);
+        }
         $this->mailer->send($mail);
     }
 
@@ -76,7 +94,9 @@ final class NotificationSender
         }
 
         $data = $notification->toDatabase($notifiable);
-        $notifiableId = $notifiable->id ?? null;
+        $notifiableId = $notifiable->id
+            ?? (method_exists($notifiable, 'getAuthIdentifier') ? $notifiable->getAuthIdentifier() : null)
+            ?? (method_exists($notifiable, 'getId') ? $notifiable->getId() : null);
         $notifiableType = $notifiable::class;
 
         $this->connection->statement(
@@ -101,7 +121,7 @@ final class NotificationSender
 
         $this->connection->statement(<<<SQL
             CREATE TABLE IF NOT EXISTS nex_notifications (
-                id               TEXT NOT NULL PRIMARY KEY,
+                id               VARCHAR(64) NOT NULL PRIMARY KEY,
                 notifiable_type  TEXT NOT NULL,
                 notifiable_id    TEXT,
                 type             TEXT NOT NULL,
