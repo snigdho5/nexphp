@@ -18,7 +18,7 @@ use Throwable;
 class WorkerRunner implements RunnerInterface
 {
     private int $processedRequests = 0;
-    private float $startedAt;
+    private int $startedAtNs;
     private bool $running = true;
     private ?string $recycleReason = null;
 
@@ -28,12 +28,13 @@ class WorkerRunner implements RunnerInterface
         private ?ResponseEmitterInterface $emitter = null,
         private ?Closure $requestProvider = null
     ) {
-        $this->startedAt = microtime(true);
+        $this->startedAtNs = hrtime(true);
         $this->emitter ??= new ResponseEmitter();
     }
 
     public function run(ApplicationInterface $app): void
     {
+        $this->startedAtNs = hrtime(true);
         $this->lifecycle?->onWorkerStart();
 
         try {
@@ -44,7 +45,11 @@ class WorkerRunner implements RunnerInterface
                     break;
                 }
 
-                $this->processRequest($app, $request);
+                try {
+                    $this->processRequest($app, $request);
+                } catch (Throwable) {
+                    // Isolate single-request failures so persistent worker loop continues safely
+                }
 
                 if ($this->shouldRecycle()) {
                     break;
@@ -79,19 +84,19 @@ class WorkerRunner implements RunnerInterface
 
     public function shouldRecycle(): bool
     {
-        if ($this->processedRequests >= $this->config->maxRequests) {
+        if ($this->config->maxRequests > 0 && $this->processedRequests >= $this->config->maxRequests) {
             $this->recycleReason = "Max requests limit reached ({$this->processedRequests}/{$this->config->maxRequests})";
             return true;
         }
 
         $memory = memory_get_usage(true);
-        if ($memory >= $this->config->maxMemoryBytes) {
+        if ($this->config->maxMemoryBytes > 0 && $memory >= $this->config->maxMemoryBytes) {
             $this->recycleReason = "Memory limit exceeded ({$memory}/{$this->config->maxMemoryBytes} bytes)";
             return true;
         }
 
-        $age = microtime(true) - $this->startedAt;
-        if ($age >= $this->config->maxAgeSeconds) {
+        $age = (hrtime(true) - $this->startedAtNs) / 1_000_000_000;
+        if ($this->config->maxAgeSeconds > 0 && $age >= $this->config->maxAgeSeconds) {
             $this->recycleReason = "Worker age limit reached ({$age}/{$this->config->maxAgeSeconds}s)";
             return true;
         }

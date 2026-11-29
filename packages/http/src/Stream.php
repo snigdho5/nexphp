@@ -44,7 +44,7 @@ class Stream implements StreamInterface
 
         $this->seekable = $meta['seekable'];
         $this->readable = str_contains($mode, 'r') || str_contains($mode, '+');
-        $this->writable = str_contains($mode, 'w') || str_contains($mode, '+') || str_contains($mode, 'a');
+        $this->writable = str_contains($mode, 'w') || str_contains($mode, '+') || str_contains($mode, 'a') || str_contains($mode, 'x') || str_contains($mode, 'c');
     }
 
     public function __toString(): string
@@ -87,6 +87,9 @@ class Stream implements StreamInterface
         }
 
         $stats = fstat($this->resource);
+        if ($stats === false) {
+            return null;
+        }
         return $stats['size'] ?? null;
     }
 
@@ -158,6 +161,14 @@ class Stream implements StreamInterface
     {
         if (!$this->readable || $this->resource === null) {
             throw new RuntimeException('Stream is not readable.');
+        }
+
+        if ($length < 0) {
+            throw new RuntimeException('Length parameter cannot be negative.');
+        }
+
+        if ($length === 0) {
+            return '';
         }
 
         $result = fread($this->resource, $length);

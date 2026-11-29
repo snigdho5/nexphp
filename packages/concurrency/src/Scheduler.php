@@ -20,7 +20,26 @@ class Scheduler implements SchedulerInterface
     {
         $task = $this->spawn($callback);
         $fiber = $task->getFiber();
-        $fiber->start();
+
+        while (!$fiber->isTerminated() && !$task->isComplete() && !$task->isFailed()) {
+            try {
+                if (!$fiber->isStarted()) {
+                    $fiber->start();
+                } elseif ($fiber->isSuspended()) {
+                    $fiber->resume();
+                }
+            } catch (Throwable) {
+                // Handled inside Task
+            }
+
+            if (!$fiber->isTerminated() && $fiber->isSuspended()) {
+                usleep(100);
+            }
+        }
+
+        if ($task->isFailed()) {
+            throw $task->error();
+        }
 
         return $task->result();
     }
@@ -96,6 +115,11 @@ class Scheduler implements SchedulerInterface
 
         while (!empty($active)) {
             foreach ($active as $key => $task) {
+                if ($task->isCancelled()) {
+                    unset($active[$key]);
+                    continue;
+                }
+
                 $fiber = $task->getFiber();
 
                 try {
@@ -135,9 +159,10 @@ class Scheduler implements SchedulerInterface
     {
         $task = new Task($callback);
         $fiber = $task->getFiber();
-        $start = microtime(true);
+        $startNs = hrtime(true);
+        $timeoutNs = (int) round($seconds * 1_000_000_000);
 
-        while (!$task->isComplete()) {
+        while (!$task->isComplete() && !$task->isFailed() && !$fiber->isTerminated()) {
             try {
                 if (!$fiber->isStarted()) {
                     $fiber->start();
@@ -148,18 +173,26 @@ class Scheduler implements SchedulerInterface
                 // Handled in Task
             }
 
-            if ((microtime(true) - $start) >= $seconds) {
-                $task->cancel();
-                throw new TimeoutException($seconds);
-            }
-
             if ($task->isFailed()) {
                 throw $task->error();
             }
 
-            if (!$task->isComplete()) {
+            if ((hrtime(true) - $startNs) >= $timeoutNs) {
+                $task->cancel();
+                throw new TimeoutException($seconds);
+            }
+
+            if ($task->isComplete()) {
+                return $task->result();
+            }
+
+            if (!$task->isComplete() && !$fiber->isTerminated()) {
                 usleep(100);
             }
+        }
+
+        if ($task->isFailed()) {
+            throw $task->error();
         }
 
         return $task->result();

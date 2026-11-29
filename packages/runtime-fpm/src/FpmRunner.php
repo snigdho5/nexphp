@@ -24,8 +24,10 @@ class FpmRunner implements RunnerInterface
         $request = $this->request ?? ServerRequestFactory::fromGlobals();
         $response = $app->handle($request);
 
-        $this->emitter->emit($response);
-
-        $app->terminate($request, $response);
+        try {
+            $this->emitter->emit($response);
+        } finally {
+            $app->terminate($request, $response);
+        }
     }
 }

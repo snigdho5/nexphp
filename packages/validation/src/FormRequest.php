@@ -53,6 +53,11 @@ abstract class FormRequest
         return $validated[$key] ?? null;
     }
 
+    public function __isset(string $key): bool
+    {
+        return array_key_exists($key, $this->result->validated());
+    }
+
     /**
      * @return array<string, mixed>
      */

@@ -59,20 +59,38 @@ class ServerRequestFactory
         $scheme = (!empty($server['HTTPS']) && $server['HTTPS'] !== 'off') ||
                   (isset($server['SERVER_PORT']) && $server['SERVER_PORT'] == 443) ? 'https' : 'http';
 
-        $host = $server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? 'localhost';
-        $port = null;
+        $rawHost = (string) ($server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? 'localhost');
+        $host = 'localhost';
+        $port = isset($server['SERVER_PORT']) ? (int) $server['SERVER_PORT'] : null;
 
-        if (str_contains($host, ':')) {
-            [$host, $portString] = explode(':', $host, 2);
-            $port = (int) $portString;
-        } elseif (isset($server['SERVER_PORT'])) {
-            $port = (int) $server['SERVER_PORT'];
+        // Parse IPv6 bracketed hosts ([::1]:8080) or standard host[:port], rejecting authority-confusion chars
+        if (preg_match('/^(\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?\z/', $rawHost, $m)) {
+            $host = $m[1];
+            if (isset($m[2]) && $m[2] !== '') {
+                $port = (int) $m[2];
+            }
+        } elseif (preg_match('/^([a-zA-Z0-9.\-]+)(?::(\d{1,5}))?\z/', $rawHost, $m)) {
+            $host = $m[1];
+            if (isset($m[2]) && $m[2] !== '') {
+                $port = (int) $m[2];
+            }
         }
 
-        $requestUri = $server['REQUEST_URI'] ?? '/';
-        $uriString = $scheme . '://' . $host . ($port ? ':' . $port : '') . $requestUri;
+        $requestUri = (string) ($server['REQUEST_URI'] ?? '/');
+        if ($requestUri === '' || $requestUri[0] !== '/') {
+            $requestUri = '/' . ltrim($requestUri, '/');
+        }
 
-        return new Uri($uriString);
+        [$path, $query] = explode('?', $requestUri, 2) + ['/', ''];
+
+        $uri = (new Uri())
+            ->withScheme($scheme)
+            ->withHost($host)
+            ->withPort($port)
+            ->withPath($path)
+            ->withQuery($query);
+
+        return $uri;
     }
 
     /**

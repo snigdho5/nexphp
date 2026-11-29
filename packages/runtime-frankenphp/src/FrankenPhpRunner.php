@@ -27,21 +27,35 @@ class FrankenPhpRunner implements RunnerInterface
         // If native FrankenPHP worker mode function is available
         if (function_exists('frankenphp_handle_request')) {
             $requests = 0;
+            $startedAtNs = hrtime(true);
             do {
                 $ret = \frankenphp_handle_request(function () use ($app) {
                     $request = ServerRequestFactory::fromGlobals();
-                    $response = $app->handle($request);
-                    $this->emitter->emit($response);
-                    $app->terminate($request, $response);
+                    $response = null;
+                    try {
+                        $response = $app->handle($request);
+                        $this->emitter->emit($response);
+                    } finally {
+                        if ($response !== null) {
+                            $app->terminate($request, $response);
+                        } else {
+                            $app->forgetScoped();
+                        }
+                    }
                 });
 
                 $requests++;
 
-                if ($requests >= $this->config->maxRequests) {
+                if ($this->config->maxRequests > 0 && $requests >= $this->config->maxRequests) {
                     break;
                 }
 
-                if (memory_get_usage(true) >= $this->config->maxMemoryBytes) {
+                if ($this->config->maxMemoryBytes > 0 && memory_get_usage(true) >= $this->config->maxMemoryBytes) {
+                    break;
+                }
+
+                $ageSeconds = (hrtime(true) - $startedAtNs) / 1_000_000_000;
+                if ($this->config->maxAgeSeconds > 0 && $ageSeconds >= $this->config->maxAgeSeconds) {
                     break;
                 }
             } while ($ret);

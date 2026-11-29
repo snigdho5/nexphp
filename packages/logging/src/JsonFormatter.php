@@ -37,6 +37,11 @@ final class JsonFormatter implements FormatterInterface
             $record['context'] = $context;
         }
 
-        return json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+        $json = json_encode(
+            $record,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR,
+        );
+
+        return ($json !== false ? $json : '{"error":"json_encode_failed"}') . "\n";
     }
 }

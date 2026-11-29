@@ -58,7 +58,20 @@ final class MetricsTest extends TestCase
         $this->assertStringContainsString('# TYPE queue_size gauge', $output);
         $this->assertStringContainsString('queue_size{queue="default"} 12', $output);
         $this->assertStringContainsString('# TYPE latency histogram', $output);
+        $this->assertStringContainsString('latency_bucket{route="ping",le="+Inf"} 1', $output);
         $this->assertStringContainsString('latency_count{route="ping"} 1', $output);
         $this->assertStringContainsString('latency_sum{route="ping"} 0.0150', $output);
+    }
+
+    public function test_prometheus_escapes_newlines_and_validates_names(): void
+    {
+        $this->collector->incrementCounter('safe_metric', 1, ['msg' => "line1\n# TYPE evil counter"]);
+        $output = $this->collector->toPrometheus();
+
+        $this->assertStringContainsString('msg="line1\n# TYPE evil counter"', $output);
+        $this->assertSame(1, preg_match_all('/^# TYPE /m', $output));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->collector->incrementCounter('bad metric name');
     }
 }

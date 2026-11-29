@@ -244,4 +244,60 @@ final class SecurityTest extends TestCase
         $response = $middleware->process($request, $this->createHandler());
         $this->assertSame(413, $response->getStatusCode());
     }
+
+    public function test_request_size_limit_rejects_large_stream_without_content_length(): void
+    {
+        $middleware = new RequestSizeLimitMiddleware(maxBytes: 50);
+
+        // Non-seekable/unknown-size stream wrapper mock returning null from getSize()
+        $unknownSizeStream = new class(str_repeat('x', 100)) implements \Psr\Http\Message\StreamInterface {
+            private int $pos = 0;
+            public function __construct(private string $data) {}
+            public function __toString(): string { return $this->data; }
+            public function close(): void {}
+            public function detach() { return null; }
+            public function getSize(): ?int { return null; }
+            public function tell(): int { return $this->pos; }
+            public function eof(): bool { return $this->pos >= strlen($this->data); }
+            public function isSeekable(): bool { return false; }
+            public function seek(int $offset, int $whence = SEEK_SET): void {}
+            public function rewind(): void { $this->pos = 0; }
+            public function isWritable(): bool { return false; }
+            public function write(string $string): int { return 0; }
+            public function isReadable(): bool { return true; }
+            public function read(int $length): string {
+                $chunk = substr($this->data, $this->pos, $length);
+                $this->pos += strlen($chunk);
+                return $chunk;
+            }
+            public function getContents(): string { return substr($this->data, $this->pos); }
+            public function getMetadata(?string $key = null) { return null; }
+        };
+
+        $request = new ServerRequest('POST', '/chunked', body: $unknownSizeStream);
+        $response = $middleware->process($request, $this->createHandler());
+        $this->assertSame(413, $response->getStatusCode());
+    }
+
+    public function test_csrf_path_traversal_exemption_bypass_is_blocked(): void
+    {
+        $middleware = new CsrfMiddleware('valid-secret-token', except: ['/webhook/*']);
+        $request = new ServerRequest('POST', '/webhook/../admin/delete');
+
+        $response = $middleware->process($request, $this->createHandler());
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
+    public function test_rate_limiter_enforces_max_keys_cap(): void
+    {
+        $limiter = new RateLimiter(maxKeys: 3);
+        $limiter->hit('k1', 60);
+        $limiter->hit('k2', 60);
+        $limiter->hit('k3', 60);
+        $limiter->hit('k4', 60);
+
+        // k1 should have been evicted when k4 pushed past maxKeys=3
+        $this->assertSame(0, $limiter->attempts('k1'));
+        $this->assertSame(1, $limiter->attempts('k4'));
+    }
 }

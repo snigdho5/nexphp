@@ -16,6 +16,10 @@ final class RateLimiter
      */
     private array $hits = [];
 
+    public function __construct(
+        private readonly int $maxKeys = 10000,
+    ) {}
+
     /**
      * Increment the counter for a given key for a decay duration.
      * Returns the new total hit count within the decay window.
@@ -24,6 +28,11 @@ final class RateLimiter
     {
         $now = time();
         $this->prune($key, $now - $decaySeconds);
+
+        if (!isset($this->hits[$key]) && count($this->hits) >= $this->maxKeys) {
+            $this->evict($now - $decaySeconds);
+        }
+
         $this->hits[$key][] = $now;
 
         return count($this->hits[$key]);
@@ -37,14 +46,15 @@ final class RateLimiter
         $now = time();
         $this->prune($key, $now - $decaySeconds);
 
-        return ($this->attempts($key)) >= $maxAttempts;
+        return ($this->attempts($key, $decaySeconds)) >= $maxAttempts;
     }
 
     /**
      * Get the number of attempts for a given key.
      */
-    public function attempts(string $key): int
+    public function attempts(string $key, int $decaySeconds = 60): int
     {
+        $this->prune($key, time() - $decaySeconds);
         return count($this->hits[$key] ?? []);
     }
 
@@ -53,10 +63,7 @@ final class RateLimiter
      */
     public function remaining(string $key, int $maxAttempts, int $decaySeconds = 60): int
     {
-        $now = time();
-        $this->prune($key, $now - $decaySeconds);
-
-        return max(0, $maxAttempts - $this->attempts($key));
+        return max(0, $maxAttempts - $this->attempts($key, $decaySeconds));
     }
 
     /**
@@ -64,6 +71,7 @@ final class RateLimiter
      */
     public function availableIn(string $key, int $decaySeconds = 60): int
     {
+        $this->prune($key, time() - $decaySeconds);
         if (empty($this->hits[$key])) {
             return 0;
         }
@@ -88,6 +96,21 @@ final class RateLimiter
     public function clear(): void
     {
         $this->hits = [];
+    }
+
+    private function evict(int $threshold): void
+    {
+        foreach (array_keys($this->hits) as $k) {
+            $this->prune($k, $threshold);
+        }
+
+        // If still at/over capacity, drop oldest entries (FIFO)
+        while (count($this->hits) >= $this->maxKeys && !empty($this->hits)) {
+            $firstKey = array_key_first($this->hits);
+            if ($firstKey !== null) {
+                unset($this->hits[$firstKey]);
+            }
+        }
     }
 
     private function prune(string $key, int $threshold): void

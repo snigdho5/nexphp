@@ -51,6 +51,8 @@ class Uri implements UriInterface
         $path = $this->path;
         if ($authority !== '' && $path !== '' && !str_starts_with($path, '/')) {
             $path = '/' . $path;
+        } elseif ($authority === '' && str_starts_with($path, '//')) {
+            $path = '/' . ltrim($path, '/');
         }
 
         $uri .= $path;
@@ -101,6 +103,10 @@ class Uri implements UriInterface
 
     public function getPort(): ?int
     {
+        if ($this->port !== null && $this->isStandardPort($this->scheme, $this->port)) {
+            return null;
+        }
+
         return $this->port;
     }
 
@@ -147,6 +153,10 @@ class Uri implements UriInterface
 
     public function withPort(?int $port): static
     {
+        if ($port !== null && ($port < 0 || $port > 65535)) {
+            throw new \InvalidArgumentException("Invalid port: {$port}. Must be between 0 and 65535.");
+        }
+
         $clone = clone $this;
         $clone->port = $port;
         return $clone;

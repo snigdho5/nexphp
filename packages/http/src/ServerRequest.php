@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nex\Http;
 
+use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UriInterface;
@@ -126,9 +127,11 @@ class ServerRequest implements ServerRequestInterface
 
     public function withAddedHeader(string $name, $value): static
     {
+        $this->assertValidHeaderName($name);
+        $values = $this->normalizeHeaderValues($value);
+
         $clone = clone $this;
         $lower = strtolower($name);
-        $values = is_array($value) ? array_values($value) : [(string) $value];
 
         if (isset($clone->headerNames[$lower])) {
             $origName = $clone->headerNames[$lower];
@@ -162,6 +165,7 @@ class ServerRequest implements ServerRequestInterface
     {
         $clone = clone $this;
         $clone->stream = $body;
+        $clone->parsedBody = null;
         return $clone;
     }
 
@@ -319,8 +323,9 @@ class ServerRequest implements ServerRequestInterface
 
     private function setHeader(string $name, mixed $value): void
     {
+        $this->assertValidHeaderName($name);
+        $values = $this->normalizeHeaderValues($value);
         $lower = strtolower($name);
-        $values = is_array($value) ? array_values($value) : [(string) $value];
 
         if (isset($this->headerNames[$lower])) {
             unset($this->headers[$this->headerNames[$lower]]);
@@ -328,5 +333,34 @@ class ServerRequest implements ServerRequestInterface
 
         $this->headerNames[$lower] = $name;
         $this->headers[$name] = $values;
+    }
+
+    private function assertValidHeaderName(string $name): void
+    {
+        if ($name === '' || !preg_match('/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+\z/', $name)) {
+            throw new InvalidArgumentException("Invalid HTTP header name: [{$name}].");
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizeHeaderValues(mixed $value): array
+    {
+        $rawValues = is_array($value) ? array_values($value) : [$value];
+        if (empty($rawValues)) {
+            throw new InvalidArgumentException('Header value array cannot be empty.');
+        }
+
+        $normalized = [];
+        foreach ($rawValues as $v) {
+            $str = (string) $v;
+            if (preg_match('/[\r\n\0]/', $str) === 1) {
+                throw new InvalidArgumentException('Invalid HTTP header value: contains forbidden control characters (CR, LF, or NUL).');
+            }
+            $normalized[] = $str;
+        }
+
+        return $normalized;
     }
 }

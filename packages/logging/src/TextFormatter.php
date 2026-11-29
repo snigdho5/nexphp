@@ -25,7 +25,10 @@ final class TextFormatter implements FormatterInterface
         };
         $reset = "\033[0m";
 
-        $line = sprintf("[%s] %s%s%s: %s", $time, $color, $levelUpper, $reset, $message);
+        $safeMessage = preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $message) ?? $message;
+        $safeMessage = str_replace(["\r", "\n"], ' ', $safeMessage);
+
+        $line = sprintf("[%s] %s%s%s: %s", $time, $color, $levelUpper, $reset, $safeMessage);
 
         if (isset($context['exception']) && $context['exception'] instanceof Throwable) {
             $e = $context['exception'];

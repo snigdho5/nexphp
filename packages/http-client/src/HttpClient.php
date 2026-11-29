@@ -75,7 +75,11 @@ class HttpClient implements ClientInterface
         $rawHeaders = '';
 
         curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, string $header) use (&$rawHeaders) {
-            $rawHeaders .= $header;
+            if (stripos($header, 'HTTP/') === 0) {
+                $rawHeaders = '';
+            } else {
+                $rawHeaders .= $header;
+            }
             return strlen($header);
         });
 
@@ -102,29 +106,50 @@ class HttpClient implements ClientInterface
         $rawHeaders = '';
 
         curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, string $header) use (&$rawHeaders) {
-            $rawHeaders .= $header;
+            if (stripos($header, 'HTTP/') === 0) {
+                $rawHeaders = '';
+            } else {
+                $rawHeaders .= $header;
+            }
             return strlen($header);
         });
 
         $mh = curl_multi_init();
         curl_multi_add_handle($mh, $ch);
 
-        $active = 0;
-        do {
-            $status = curl_multi_exec($mh, $active);
-            if ($active > 0) {
-                // Cooperative yield!
-                Fiber::suspend();
+        try {
+            $active = 0;
+            do {
+                $status = curl_multi_exec($mh, $active);
+                if ($active > 0) {
+                    // Cooperative yield!
+                    Fiber::suspend();
+                }
+            } while ($active > 0 && $status === CURLM_OK);
+
+            if ($status !== CURLM_OK) {
+                throw new HttpClientException("HTTP multi execution failed for [$url]: " . curl_multi_strerror($status));
             }
-        } while ($active > 0 && $status === CURLM_OK);
 
-        $body = curl_multi_getcontent($ch);
-        $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            while (($info = curl_multi_info_read($mh)) !== false) {
+                if ($info['handle'] === $ch && $info['result'] !== CURLE_OK) {
+                    throw new HttpClientException("HTTP request to [$url] failed: " . curl_strerror($info['result']));
+                }
+            }
 
-        curl_multi_remove_handle($mh, $ch);
-        curl_multi_close($mh);
+            $errno = curl_errno($ch);
+            if ($errno !== 0) {
+                throw new HttpClientException("HTTP request to [$url] failed: " . curl_error($ch));
+            }
 
-        return $this->buildResponse($statusCode, $rawHeaders, (string) $body);
+            $body = curl_multi_getcontent($ch);
+            $statusCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            return $this->buildResponse($statusCode, $rawHeaders, (string) $body);
+        } finally {
+            curl_multi_remove_handle($mh, $ch);
+            curl_multi_close($mh);
+        }
     }
 
     /**
@@ -132,35 +157,56 @@ class HttpClient implements ClientInterface
      */
     private function prepareCurlHandle(string $method, string $url, array $options): \CurlHandle
     {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            throw new HttpClientException("Unsupported URL scheme [{$scheme}] for [$url]. Only HTTP and HTTPS are allowed.");
+        }
+
         $ch = curl_init($url);
         if ($ch === false) {
             throw new HttpClientException("Unable to initialize curl for [$url]");
         }
 
-        $timeout = (float) ($options['timeout'] ?? 10.0);
-        $connectTimeout = (float) ($options['connect_timeout'] ?? 5.0);
+        $timeoutMs = max(1, (int) round(((float) ($options['timeout'] ?? 10.0)) * 1000));
+        $connectTimeoutMs = max(1, (int) round(((float) ($options['connect_timeout'] ?? 5.0)) * 1000));
         $verifyTls = (bool) ($options['verify'] ?? true);
+        $followRedirects = (bool) ($options['follow_redirects'] ?? true);
+        $maxRedirects = (int) ($options['max_redirects'] ?? 5);
 
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, (int) ceil($timeout));
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, (int) ceil($connectTimeout));
+        curl_setopt($ch, CURLOPT_TIMEOUT_MS, $timeoutMs);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, $connectTimeoutMs);
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+        curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, $verifyTls);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, $verifyTls ? 2 : 0);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, (bool) ($options['follow_redirects'] ?? true));
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, $followRedirects);
+        curl_setopt($ch, CURLOPT_MAXREDIRS, max(0, $maxRedirects));
 
-        // Setup headers
+        // Setup headers with CRLF injection protection
         $headers = [];
+        $hasContentType = false;
         foreach (($options['headers'] ?? []) as $name => $val) {
-            $headers[] = "$name: $val";
+            $nameStr = (string) $name;
+            $valStr = (string) $val;
+            if (preg_match('/[\r\n\0]/', $nameStr) === 1 || preg_match('/[\r\n\0]/', $valStr) === 1) {
+                throw new HttpClientException("Invalid HTTP header [{$nameStr}]: CR, LF, and NUL characters are forbidden.");
+            }
+            if (strtolower($nameStr) === 'content-type') {
+                $hasContentType = true;
+            }
+            $headers[] = "$nameStr: $valStr";
         }
 
         // Setup payload
         if (isset($options['body'])) {
             $payload = $options['body'];
             if (is_array($payload)) {
-                $payload = json_encode($payload);
-                $headers[] = 'Content-Type: application/json';
+                $payload = json_encode($payload, JSON_THROW_ON_ERROR);
+                if (!$hasContentType) {
+                    $headers[] = 'Content-Type: application/json';
+                }
             }
             curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
         }

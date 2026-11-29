@@ -36,7 +36,7 @@ final class CorsMiddleware implements MiddlewareInterface
         private readonly bool $allowCredentials = false,
         private readonly int $maxAge = 86400,
     ) {
-        if ($this->allowCredentials && $this->allowedOrigins === ['*']) {
+        if ($this->allowCredentials && in_array('*', $this->allowedOrigins, true)) {
             throw new \InvalidArgumentException(
                 "Insecure CORS configuration: Wildcard origin ['*'] cannot be used when allowCredentials is true. " .
                 "Explicitly declare the trusted origins (e.g. ['https://app.example.com']) to allow credentials safely."
@@ -57,11 +57,14 @@ final class CorsMiddleware implements MiddlewareInterface
         $allowedOrigin = $this->resolveAllowedOrigin($origin);
         if ($allowedOrigin === null) {
             // Origin not allowed: handle without CORS headers (browser will block)
-            return $handler->handle($request);
+            $response = $handler->handle($request);
+            return in_array('*', $this->allowedOrigins, true)
+                ? $response
+                : $response->withAddedHeader('Vary', 'Origin');
         }
 
-        // Handle preflight OPTIONS request
-        if (strtoupper($request->getMethod()) === 'OPTIONS') {
+        // Handle preflight OPTIONS request (requires Access-Control-Request-Method)
+        if (strtoupper($request->getMethod()) === 'OPTIONS' && $request->hasHeader('Access-Control-Request-Method')) {
             $response = new Response(204);
             return $this->attachCorsHeaders($response, $allowedOrigin, true);
         }

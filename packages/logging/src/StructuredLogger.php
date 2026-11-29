@@ -50,7 +50,12 @@ final class StructuredLogger extends AbstractLogger
         private readonly FormatterInterface $formatter = new JsonFormatter(),
         private readonly Redactor $redactor = new Redactor(),
         private readonly string $minLevel = LogLevel::DEBUG,
-    ) {}
+        private readonly int $maxInMemoryRecords = 1000,
+    ) {
+        if (!isset(self::VALID_LEVELS[$this->minLevel])) {
+            throw new InvalidArgumentException("Invalid minimum log level: [{$this->minLevel}]");
+        }
+    }
 
     /**
      * Set context values included with every log message (e.g. request_id, worker_id).
@@ -79,19 +84,22 @@ final class StructuredLogger extends AbstractLogger
             return;
         }
 
-        // Merge global context with record context
+        // Merge global context with record context and redact BEFORE interpolating message placeholders
         $mergedContext = array_merge($this->globalContext, $context);
-
-        // Interpolate PSR-3 placeholders: {foo} -> context['foo']
-        $interpolatedMessage = $this->interpolate((string) $message, $mergedContext);
-
-        // Redact sensitive data from context
         $redactedContext = $this->redactor->redact($mergedContext);
+
+        // Interpolate PSR-3 placeholders from redacted context: {foo} -> '[REDACTED]' if sensitive
+        $interpolatedMessage = $this->interpolate((string) $message, $redactedContext);
 
         $now = new DateTimeImmutable('now');
         $formatted = $this->formatter->format($levelStr, $interpolatedMessage, $redactedContext, $now);
 
-        $this->records[] = $formatted;
+        if ($this->maxInMemoryRecords > 0) {
+            if (count($this->records) >= $this->maxInMemoryRecords) {
+                array_shift($this->records);
+            }
+            $this->records[] = $formatted;
+        }
 
         $this->write($formatted);
     }

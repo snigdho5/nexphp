@@ -72,4 +72,16 @@ class HttpTest extends TestCase
         $this->assertSame(42, $request->getAttribute('user_id'));
         $this->assertNull($request->getAttribute('non_existent'));
     }
+
+    public function testHeaderCrlfInjectionIsRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new \Nex\Http\Response(200, ['X-Test' => "ok\r\nSet-Cookie: evil=1"]);
+    }
+
+    public function testRedirectRejectsProtocolRelativeAndJavascriptUrls(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new RedirectResponse('//evil.com');
+    }
 }

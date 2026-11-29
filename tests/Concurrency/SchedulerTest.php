@@ -85,4 +85,15 @@ class SchedulerTest extends TestCase
 
         $this->assertSame('fast', $result);
     }
+
+    public function testRunDrivesSuspendingFiberToCompletion(): void
+    {
+        $result = $this->scheduler->run(function () {
+            Scheduler::suspend();
+            Scheduler::suspend();
+            return 'completed-after-suspend';
+        });
+
+        $this->assertSame('completed-after-suspend', $result);
+    }
 }

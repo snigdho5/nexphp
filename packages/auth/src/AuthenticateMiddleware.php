@@ -31,12 +31,18 @@ class AuthenticateMiddleware implements MiddlewareInterface
             $guard->setRequest($request);
         }
 
-        if ($guard->guest()) {
-            throw new AuthenticationException('Unauthenticated.');
+        try {
+            if ($guard->guest()) {
+                throw new AuthenticationException('Unauthenticated.');
+            }
+
+            $request = $request->withAttribute('user', $guard->user());
+
+            return $handler->handle($request);
+        } finally {
+            if (method_exists($guard, 'reset')) {
+                $guard->reset();
+            }
         }
-
-        $request = $request->withAttribute('user', $guard->user());
-
-        return $handler->handle($request);
     }
 }

@@ -55,4 +55,13 @@ class AuthManager implements AuthManagerInterface
     {
         return $this->guard()->id();
     }
+
+    public function reset(): void
+    {
+        foreach ($this->guards as $guard) {
+            if (method_exists($guard, 'reset')) {
+                $guard->reset();
+            }
+        }
+    }
 }

@@ -45,6 +45,17 @@ class Connection implements ConnectionInterface
         }
     }
 
+    public function affectingStatement(string $sql, array $bindings = []): int
+    {
+        try {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute($bindings);
+            return $stmt->rowCount();
+        } catch (PDOException $e) {
+            throw new DatabaseException("Database statement failed: " . $e->getMessage(), (int) $e->getCode(), $e);
+        }
+    }
+
     public function insert(string $sql, array $bindings = []): bool
     {
         return $this->statement($sql, $bindings);
@@ -57,13 +68,15 @@ class Connection implements ConnectionInterface
 
     public function beginTransaction(): void
     {
-        $this->transactions++;
+        $nextLevel = $this->transactions + 1;
 
-        if ($this->transactions === 1) {
+        if ($nextLevel === 1) {
             $this->pdo->beginTransaction();
         } else {
-            $this->pdo->exec("SAVEPOINT trans_{$this->transactions}");
+            $this->pdo->exec("SAVEPOINT trans_{$nextLevel}");
         }
+
+        $this->transactions = $nextLevel;
     }
 
     public function commit(): void
@@ -90,7 +103,7 @@ class Connection implements ConnectionInterface
 
     public function inTransaction(): bool
     {
-        return $this->transactions > 0;
+        return $this->transactions > 0 && $this->pdo->inTransaction();
     }
 
     public function driverName(): string

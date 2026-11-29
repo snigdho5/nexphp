@@ -20,6 +20,13 @@ interface ConnectionInterface
     public function statement(string $sql, array $bindings = []): bool;
 
     /**
+     * Execute an UPDATE/DELETE statement and return the number of affected rows.
+     *
+     * @param array<int|string, mixed> $bindings
+     */
+    public function affectingStatement(string $sql, array $bindings = []): int;
+
+    /**
      * @param array<int|string, mixed> $bindings
      */
     public function insert(string $sql, array $bindings = []): bool;

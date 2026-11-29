@@ -37,7 +37,7 @@ class GenericUser implements AuthenticatableInterface, JsonSerializable
     public function toArray(): array
     {
         $data = $this->attributes;
-        unset($data['password'], $data['password_hash']);
+        unset($data['password'], $data['password_hash'], $data['api_token']);
         return $data;
     }
 

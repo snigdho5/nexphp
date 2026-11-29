@@ -122,18 +122,20 @@ class Application extends Container implements ApplicationInterface
     {
         $this->boot();
 
-        // Bind request into scoped container
-        $this->instance(ServerRequestInterface::class, $request);
+        // Bind request into request-scoped container so forgetScoped() releases it cleanly
+        $this->scopedInstance(ServerRequestInterface::class, $request);
 
         $router = $this->router();
 
-        $terminal = new class($router) implements RequestHandlerInterface {
-            public function __construct(private RouterInterface $router)
+        $terminal = new class($this, $router) implements RequestHandlerInterface {
+            public function __construct(private Application $app, private RouterInterface $router)
             {
             }
 
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
+                // Update scoped request with any attributes/headers mutated by middlewares
+                $this->app->scopedInstance(ServerRequestInterface::class, $request);
                 return $this->router->dispatch($request);
             }
         };
@@ -235,9 +237,9 @@ class Application extends Container implements ApplicationInterface
 
     private function registerCoreMiddlewares(): void
     {
-        // Outermost error handler
-        $this->use(new ExceptionHandlingMiddleware(debug: true));
+        // RequestId & SecurityHeaders wrap ExceptionHandlingMiddleware so 4xx/5xx errors receive headers too
         $this->use(new RequestIdMiddleware());
         $this->use(new SecurityHeadersMiddleware());
+        $this->use(new ExceptionHandlingMiddleware(debug: fn (): bool => (bool) $this->config('app.debug', false)));
     }
 }

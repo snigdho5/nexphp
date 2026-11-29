@@ -96,6 +96,41 @@ class ValidationTest extends TestCase
         $this->expectException(ValidationException::class);
         new ArticleCreateRequest($invalidRequest, $this->validator);
     }
+
+    public function testNumericStringMinMaxAndRegexPipesAndUnknownRules(): void
+    {
+        // Numeric string '20' with integer|min:18 must pass numeric check, not fail strlen('20') < 18
+        // Numeric password '12345678' with string|max:64 must pass strlen check, not fail 12345678 > 64
+        $res = $this->validator->validate([
+            'age' => '20',
+            'pin' => '12345678',
+            'kind' => 'b',
+            'site' => 'https://nexphp.com',
+        ], [
+            'age' => 'required|integer|min:18|max:120',
+            'pin' => 'required|string|min:6|max:64',
+            'kind' => 'required|regex:/^(a|b)$/|string',
+            'site' => 'required|url',
+        ]);
+
+        $this->assertTrue($res->passes());
+
+        // Reject javascript: URLs and boolean true as integer
+        $bad = $this->validator->validate([
+            'age' => true,
+            'site' => 'javascript://alert(1)',
+        ], [
+            'age' => 'required|integer',
+            'site' => 'required|url',
+        ]);
+        $this->assertTrue($bad->fails());
+        $this->assertArrayHasKey('age', $bad->errors());
+        $this->assertArrayHasKey('site', $bad->errors());
+
+        // Unknown rule must throw rather than silently pass
+        $this->expectException(\InvalidArgumentException::class);
+        $this->validator->validate(['name' => 'ok'], ['name' => 'non_existent_rule']);
+    }
 }
 
 class ArticleCreateRequest extends FormRequest

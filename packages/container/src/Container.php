@@ -83,6 +83,12 @@ class Container implements ContainerInterface
         $this->instances[$abstract] = $instance;
     }
 
+    public function scopedInstance(string $abstract, object $instance): void
+    {
+        $abstract = $this->getAlias($abstract);
+        $this->scopedInstances[$abstract] = $instance;
+    }
+
     public function alias(string $abstract, string $alias): void
     {
         $this->aliases[$alias] = $abstract;
@@ -162,13 +168,29 @@ class Container implements ContainerInterface
     {
         if (is_array($callable)) {
             [$target, $method] = $callable;
+            $reflector = new ReflectionMethod($target, $method);
+            if ($reflector->isStatic()) {
+                $dependencies = $this->resolveMethodParameters($reflector, $parameters);
+                return $reflector->invokeArgs(null, $dependencies);
+            }
             if (is_string($target)) {
                 $target = $this->make($target);
             }
-            $reflector = new ReflectionMethod($target, $method);
             $dependencies = $this->resolveMethodParameters($reflector, $parameters);
 
             return $reflector->invokeArgs($target, $dependencies);
+        }
+
+        if (is_string($callable) && str_contains($callable, '::')) {
+            [$class, $method] = explode('::', $callable, 2);
+            return $this->call([$class, $method], $parameters);
+        }
+
+        if (is_object($callable) && !$callable instanceof Closure && method_exists($callable, '__invoke')) {
+            $reflector = new ReflectionMethod($callable, '__invoke');
+            $dependencies = $this->resolveMethodParameters($reflector, $parameters);
+
+            return $reflector->invokeArgs($callable, $dependencies);
         }
 
         if ($callable instanceof Closure || is_string($callable)) {
@@ -254,18 +276,24 @@ class Container implements ContainerInterface
                     continue;
                 }
 
-                // If provided by parameter name and matches type
-                if (array_key_exists($name, $parameters) && ($parameters[$name] instanceof $typeName)) {
-                    $dependencies[] = $parameters[$name];
-                    continue;
+                // If provided by parameter name and matches type (or null for nullable params)
+                if (array_key_exists($name, $parameters)) {
+                    $provided = $parameters[$name];
+                    if ($provided instanceof $typeName || ($provided === null && $parameter->allowsNull())) {
+                        $dependencies[] = $provided;
+                        continue;
+                    }
                 }
 
-                // Support auto-resolving FormRequest subclasses
+                // Support auto-resolving FormRequest subclasses via container
                 if (class_exists($typeName) && is_subclass_of($typeName, \Nex\Validation\FormRequest::class)) {
                     $serverRequest = $parameters[\Psr\Http\Message\ServerRequestInterface::class]
                         ?? $parameters['request']
                         ?? $this->make(\Psr\Http\Message\ServerRequestInterface::class);
-                    $dependencies[] = new $typeName($serverRequest);
+                    $dependencies[] = $this->make($typeName, [
+                        \Psr\Http\Message\ServerRequestInterface::class => $serverRequest,
+                        'request' => $serverRequest,
+                    ]);
                     continue;
                 }
 
@@ -313,6 +341,15 @@ class Container implements ContainerInterface
 
     private function getAlias(string $abstract): string
     {
-        return $this->aliases[$abstract] ?? $abstract;
+        $visited = [];
+        while (isset($this->aliases[$abstract])) {
+            if (isset($visited[$abstract])) {
+                throw new CircularDependencyException("Circular alias detected for [$abstract].");
+            }
+            $visited[$abstract] = true;
+            $abstract = $this->aliases[$abstract];
+        }
+
+        return $abstract;
     }
 }

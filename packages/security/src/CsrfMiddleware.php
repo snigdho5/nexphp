@@ -44,7 +44,7 @@ final class CsrfMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $expected = is_callable($this->tokenOrProvider)
+        $expected = $this->tokenOrProvider instanceof \Closure
             ? ($this->tokenOrProvider)()
             : (string) $this->tokenOrProvider;
 
@@ -90,14 +90,38 @@ final class CsrfMiddleware implements MiddlewareInterface
 
     private function isExempt(ServerRequestInterface $request): bool
     {
-        $path = $request->getUri()->getPath();
+        $path = $this->normalizePath($request->getUri()->getPath());
 
         foreach ($this->except as $pattern) {
-            if ($pattern === $path || (str_ends_with($pattern, '*') && str_starts_with($path, rtrim($pattern, '*')))) {
+            if ($pattern === $path) {
                 return true;
+            }
+            if (str_ends_with($pattern, '*')) {
+                $prefix = rtrim($pattern, '*');
+                if ($prefix !== '' && str_starts_with($path, $prefix)) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    private function normalizePath(string $path): string
+    {
+        $parts = explode('/', str_replace('\\', '/', $path));
+        $stack = [];
+        foreach ($parts as $part) {
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                array_pop($stack);
+            } else {
+                $stack[] = $part;
+            }
+        }
+
+        return '/' . implode('/', $stack);
     }
 }

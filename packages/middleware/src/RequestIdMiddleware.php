@@ -18,7 +18,8 @@ class RequestIdMiddleware implements MiddlewareInterface
     {
         $requestId = $request->getHeaderLine(self::HEADER_NAME);
 
-        if ($requestId === '') {
+        // Validate incoming request ID strictly to prevent log forging and header abuse
+        if ($requestId === '' || !preg_match('/^[A-Za-z0-9._\-]{1,128}\z/', $requestId)) {
             $requestId = bin2hex(random_bytes(16));
         }
 

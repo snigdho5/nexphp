@@ -48,23 +48,33 @@ final class DatabaseQueue implements QueueInterface
     /** Ensure the queue tables exist (idempotent). */
     public function createTables(): void
     {
+        $isMysql = $this->connection->driverName() === 'mysql';
+        $indexClause = $isMysql ? ', INDEX idx_nex_jobs_queue (queue, reserved_at, available_at)' : '';
+
         $this->connection->statement(<<<SQL
             CREATE TABLE IF NOT EXISTS nex_jobs (
-                id           TEXT NOT NULL PRIMARY KEY,
-                queue        TEXT NOT NULL DEFAULT 'default',
+                id           VARCHAR(64) NOT NULL PRIMARY KEY,
+                queue        VARCHAR(255) NOT NULL DEFAULT 'default',
                 payload      TEXT NOT NULL,
                 attempts     INTEGER NOT NULL DEFAULT 0,
                 max_attempts INTEGER NOT NULL DEFAULT 3,
                 available_at INTEGER NOT NULL,
                 reserved_at  INTEGER,
                 created_at   INTEGER NOT NULL
+                {$indexClause}
             )
         SQL);
 
+        if (!$isMysql) {
+            $this->connection->statement(
+                'CREATE INDEX IF NOT EXISTS idx_nex_jobs_queue ON nex_jobs (queue, reserved_at, available_at)'
+            );
+        }
+
         $this->connection->statement(<<<SQL
             CREATE TABLE IF NOT EXISTS nex_failed_jobs (
-                id        TEXT NOT NULL PRIMARY KEY,
-                queue     TEXT NOT NULL,
+                id        VARCHAR(64) NOT NULL PRIMARY KEY,
+                queue     VARCHAR(255) NOT NULL,
                 payload   TEXT NOT NULL,
                 exception TEXT NOT NULL,
                 failed_at INTEGER NOT NULL
@@ -103,38 +113,39 @@ final class DatabaseQueue implements QueueInterface
             [$queue, $staleThreshold],
         );
 
-        // Find the next available job
-        $rows = $this->connection->select(
-            'SELECT * FROM nex_jobs WHERE queue = ? AND reserved_at IS NULL AND available_at <= ? ORDER BY available_at ASC LIMIT 1',
-            [$queue, $now],
-        );
+        // Bounded CAS reservation loop (prevents duplicate execution under contention and stack overflow)
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $rows = $this->connection->select(
+                'SELECT * FROM nex_jobs WHERE queue = ? AND reserved_at IS NULL AND available_at <= ? ORDER BY available_at ASC LIMIT 1',
+                [$queue, $now],
+            );
 
-        if (empty($rows)) {
-            return null;
+            if (empty($rows)) {
+                return null;
+            }
+
+            $row = $rows[0];
+            $newAttempts = (int) $row['attempts'] + 1;
+
+            // Check actual affected rows (statement() returns true even when 0 rows matched)
+            $affected = $this->connection->affectingStatement(
+                'UPDATE nex_jobs SET reserved_at = ?, attempts = ? WHERE id = ? AND reserved_at IS NULL',
+                [$now, $newAttempts, $row['id']],
+            );
+
+            if ($affected === 1) {
+                return new QueuedJob(
+                    id: (string) $row['id'],
+                    queue: (string) $row['queue'],
+                    attempts: $newAttempts,
+                    payload: json_decode((string) $row['payload'], true, 512, JSON_THROW_ON_ERROR),
+                    reservedAt: $now,
+                    maxAttempts: (int) $row['max_attempts'],
+                );
+            }
         }
 
-        $row = $rows[0];
-        $newAttempts = (int) $row['attempts'] + 1;
-
-        // Atomically reserve it
-        $updated = $this->connection->statement(
-            'UPDATE nex_jobs SET reserved_at = ?, attempts = ? WHERE id = ? AND reserved_at IS NULL',
-            [$now, $newAttempts, $row['id']],
-        );
-
-        if (!$updated) {
-            // Another worker grabbed it — try again (recursive, single hop)
-            return $this->pop($queue);
-        }
-
-        return new QueuedJob(
-            id: (string) $row['id'],
-            queue: (string) $row['queue'],
-            attempts: $newAttempts,
-            payload: json_decode((string) $row['payload'], true, 512, JSON_THROW_ON_ERROR),
-            reservedAt: $now,
-            maxAttempts: (int) $row['max_attempts'],
-        );
+        return null;
     }
 
     public function acknowledge(QueuedJobInterface $job): void
@@ -152,11 +163,18 @@ final class DatabaseQueue implements QueueInterface
 
     public function fail(QueuedJobInterface $job, string $exceptionMessage): void
     {
-        $this->connection->statement('DELETE FROM nex_jobs WHERE id = ?', [$job->getId()]);
-        $this->connection->statement(
-            'INSERT INTO nex_failed_jobs (id, queue, payload, exception, failed_at) VALUES (?, ?, ?, ?, ?)',
-            [$job->getId(), $job->getQueue(), json_encode($job->getPayload(), JSON_THROW_ON_ERROR), $exceptionMessage, time()],
-        );
+        $this->connection->beginTransaction();
+        try {
+            $this->connection->statement('DELETE FROM nex_jobs WHERE id = ?', [$job->getId()]);
+            $this->connection->statement(
+                'INSERT INTO nex_failed_jobs (id, queue, payload, exception, failed_at) VALUES (?, ?, ?, ?, ?)',
+                [$job->getId(), $job->getQueue(), json_encode($job->getPayload(), JSON_THROW_ON_ERROR), $exceptionMessage, time()],
+            );
+            $this->connection->commit();
+        } catch (\Throwable $e) {
+            $this->connection->rollBack();
+            throw $e;
+        }
     }
 
     /**
@@ -185,12 +203,19 @@ final class DatabaseQueue implements QueueInterface
         $queue = $options['queue'] ?? (string) $row['queue'];
         $maxAttempts = (int) ($options['attempts'] ?? 3);
 
-        $this->connection->statement(
-            'INSERT INTO nex_jobs (id, queue, payload, attempts, max_attempts, available_at, created_at) VALUES (?, ?, ?, 0, ?, ?, ?)',
-            [$newId, $queue, $row['payload'], $maxAttempts, $now, $now],
-        );
+        $this->connection->beginTransaction();
+        try {
+            $this->connection->statement(
+                'INSERT INTO nex_jobs (id, queue, payload, attempts, max_attempts, available_at, created_at) VALUES (?, ?, ?, 0, ?, ?, ?)',
+                [$newId, $queue, $row['payload'], $maxAttempts, $now, $now],
+            );
 
-        $this->connection->statement('DELETE FROM nex_failed_jobs WHERE id = ?', [$id]);
+            $this->connection->statement('DELETE FROM nex_failed_jobs WHERE id = ?', [$id]);
+            $this->connection->commit();
+        } catch (\Throwable $e) {
+            $this->connection->rollBack();
+            throw $e;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -199,29 +224,16 @@ final class DatabaseQueue implements QueueInterface
 
     private function serialize(object $job): string
     {
-        // Safe serialization: only public + readonly properties (no closures/resources)
+        // Safe serialization: only initialized public properties (no closures/resources, even nested)
         $ref = new \ReflectionClass($job);
         $data = [];
 
         foreach ($ref->getProperties() as $prop) {
-            if ($prop->isStatic()) {
+            if ($prop->isStatic() || !$prop->isInitialized($job)) {
                 continue;
             }
             $value = $prop->getValue($job);
-
-            // Safety: refuse closures and resources
-            if ($value instanceof \Closure) {
-                throw new \InvalidArgumentException(
-                    "Job [" . $job::class . "] property [\${$prop->getName()}] is a Closure. " .
-                    "Jobs must only contain serializable values (scalars, arrays, DTOs)."
-                );
-            }
-            if (is_resource($value)) {
-                throw new \InvalidArgumentException(
-                    "Job [" . $job::class . "] property [\${$prop->getName()}] is a resource and cannot be queued."
-                );
-            }
-
+            $this->assertSerializableValue($job::class, $prop->getName(), $value);
             $data[$prop->getName()] = $value;
         }
 
@@ -230,6 +242,28 @@ final class DatabaseQueue implements QueueInterface
             'version' => 1,
             'data'    => $data,
         ], JSON_THROW_ON_ERROR);
+    }
+
+    private function assertSerializableValue(string $jobClass, string $propName, mixed $value): void
+    {
+        if ($value instanceof \Closure) {
+            throw new \InvalidArgumentException(
+                "Job [{$jobClass}] property [\${$propName}] contains a Closure. " .
+                "Jobs must only contain serializable values (scalars, arrays, DTOs)."
+            );
+        }
+
+        if (is_resource($value)) {
+            throw new \InvalidArgumentException(
+                "Job [{$jobClass}] property [\${$propName}] contains a resource and cannot be queued."
+            );
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                $this->assertSerializableValue($jobClass, $propName, $item);
+            }
+        }
     }
 
     private function generateId(): string

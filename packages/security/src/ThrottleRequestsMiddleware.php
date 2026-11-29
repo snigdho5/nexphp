@@ -68,18 +68,26 @@ final class ThrottleRequestsMiddleware implements MiddlewareInterface
         $remoteAddr = $serverParams['REMOTE_ADDR'] ?? '127.0.0.1';
         $ip = $remoteAddr;
 
-        // Only inspect X-Forwarded-For if proxy is trusted
+        // Only inspect X-Forwarded-For if proxy is trusted; walk right-to-left skipping trusted proxies
         if ($this->isProxyTrusted($remoteAddr)) {
             $forwarded = $request->getHeaderLine('X-Forwarded-For');
             if ($forwarded !== '') {
-                $parts = explode(',', $forwarded);
-                $ip = trim($parts[0]);
+                $parts = array_reverse(array_map('trim', explode(',', $forwarded)));
+                foreach ($parts as $candidate) {
+                    if ($candidate === '') {
+                        continue;
+                    }
+                    $ip = $candidate;
+                    if (!$this->isProxyTrusted($candidate)) {
+                        break;
+                    }
+                }
             }
         }
 
         $route = $request->getUri()->getPath();
 
-        return ($this->prefix !== null ? $this->prefix . ':' : '') . sha1($ip . '|' . $route);
+        return ($this->prefix !== null ? $this->prefix . ':' : '') . hash('sha256', $ip . '|' . $route);
     }
 
     private function isProxyTrusted(string $remoteAddr): bool

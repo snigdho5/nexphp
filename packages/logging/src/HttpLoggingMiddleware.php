@@ -23,37 +23,40 @@ final class HttpLoggingMiddleware implements MiddlewareInterface
     {
         $start = microtime(true);
         $method = $request->getMethod();
-        $uri = (string) $request->getUri();
+        // Log path only — omit query strings and userinfo to prevent leaking ?token=... in access logs
+        $path = $request->getUri()->getPath() ?: '/';
         $requestId = $request->getHeaderLine('X-Request-Id');
+        $status = 500;
 
-        $response = $handler->handle($request);
+        try {
+            $response = $handler->handle($request);
+            $status = $response->getStatusCode();
+            return $response;
+        } finally {
+            $durationMs = round((microtime(true) - $start) * 1000, 2);
 
-        $durationMs = round((microtime(true) - $start) * 1000, 2);
-        $status = $response->getStatusCode();
+            $context = [
+                'http_method' => $method,
+                'http_path'   => $path,
+                'status_code' => $status,
+                'duration_ms' => $durationMs,
+            ];
 
-        $context = [
-            'http_method' => $method,
-            'http_uri'    => $uri,
-            'status_code' => $status,
-            'duration_ms' => $durationMs,
-        ];
+            if ($requestId !== '') {
+                $context['request_id'] = $requestId;
+            }
 
-        if ($requestId !== '') {
-            $context['request_id'] = $requestId;
+            $level = match (true) {
+                $status >= 500 => 'error',
+                $status >= 400 => 'warning',
+                default        => 'info',
+            };
+
+            $this->logger->log(
+                $level,
+                sprintf('HTTP %s %s %d (%.2fms)', $method, $path, $status, $durationMs),
+                $context,
+            );
         }
-
-        $level = match (true) {
-            $status >= 500 => 'error',
-            $status >= 400 => 'warning',
-            default        => 'info',
-        };
-
-        $this->logger->log(
-            $level,
-            sprintf('HTTP %s %s %d (%.2fms)', $method, $request->getUri()->getPath(), $status, $durationMs),
-            $context,
-        );
-
-        return $response;
     }
 }

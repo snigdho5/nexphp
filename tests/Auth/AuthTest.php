@@ -131,6 +131,16 @@ class AuthTest extends TestCase
         $this->assertTrue($gate->allows('update', $post));
         $this->assertFalse($gate->allows('update', $otherPost));
 
+        // Guest user (null) must be denied by default even with non-typed callback
+        $guestGate = new Gate();
+        $guestGate->define('null-bypass-check', fn ($user, $obj) => ($user?->id ?? null) === ($obj->owner ?? null));
+        $this->assertFalse($guestGate->allows('null-bypass-check', (object) ['owner' => null]));
+
+        // GenericUser::toArray() must strip api_token as well as password
+        $userArr = (new GenericUser(['id' => 1, 'name' => 'A', 'password' => 'h', 'api_token' => 'secret']))->toArray();
+        $this->assertArrayNotHasKey('api_token', $userArr);
+        $this->assertArrayNotHasKey('password', $userArr);
+
         $this->expectException(AuthorizationException::class);
         $gate->authorize('update', $otherPost);
     }

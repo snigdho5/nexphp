@@ -128,4 +128,34 @@ final class LoggingTest extends TestCase
         $this->assertSame('req-abc', $log['context']['request_id']);
         $this->assertArrayHasKey('duration_ms', $log['context']);
     }
+
+    public function test_structured_logger_redacts_before_placeholder_interpolation(): void
+    {
+        $logger = new StructuredLogger();
+        $logger->warning('Login attempt with token={token}', ['token' => 'super-secret-jwt']);
+
+        $entry = json_decode($logger->getRecords()[0], true);
+        $this->assertStringNotContainsString('super-secret-jwt', $entry['message']);
+        $this->assertStringContainsString('[REDACTED]', $entry['message']);
+        $this->assertSame('[REDACTED]', $entry['context']['token']);
+    }
+
+    public function test_http_logging_middleware_strips_query_secrets(): void
+    {
+        $logger = new StructuredLogger();
+        $middleware = new HttpLoggingMiddleware($logger);
+
+        $request = new ServerRequest('GET', '/callback?api_token=secret123');
+        $handler = new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface {
+                return new Response(200);
+            }
+        };
+
+        $middleware->process($request, $handler);
+        $rawLog = $logger->getRecords()[0];
+
+        $this->assertStringNotContainsString('secret123', $rawLog);
+        $this->assertStringContainsString('/callback', $rawLog);
+    }
 }

@@ -24,7 +24,10 @@ class AuthorizeMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $this->gate->authorize($this->ability, ...$this->arguments);
+        $user = $request->getAttribute('user');
+        $gate = $user !== null ? $this->gate->forUser($user) : $this->gate;
+
+        $gate->authorize($this->ability, ...$this->arguments);
 
         return $handler->handle($request);
     }
