@@ -138,14 +138,29 @@ final class FilesystemTest extends TestCase
         $outsideDir = sys_get_temp_dir() . '/nex_outside_' . uniqid();
         mkdir($outsideDir, 0755, true);
         file_put_contents($outsideDir . '/secret.txt', 'outside-secret');
-        symlink($outsideDir, $this->storageDir . '/escape_link');
+        $link = $this->storageDir . '/escape_link';
+
+        if (!@symlink($outsideDir, $link)) {
+            @unlink($outsideDir . '/secret.txt');
+            @rmdir($outsideDir);
+
+            if (PHP_OS_FAMILY === 'Windows') {
+                $this->markTestSkipped('Symlink creation requires elevated privileges or Developer Mode on Windows.');
+            }
+
+            $this->fail('Failed to create symlink for test.');
+        }
 
         try {
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage('Symlink escape detected');
             $this->filesystem->read('escape_link/secret.txt');
         } finally {
-            @unlink($this->storageDir . '/escape_link');
+            if (PHP_OS_FAMILY === 'Windows' && is_dir($link)) {
+                @rmdir($link);
+            } else {
+                @unlink($link);
+            }
             @unlink($outsideDir . '/secret.txt');
             @rmdir($outsideDir);
         }
@@ -158,12 +173,28 @@ final class FilesystemTest extends TestCase
         file_put_contents($outsideDir . '/keep.txt', 'do-not-delete');
 
         $this->filesystem->makeDirectory('victim');
-        symlink($outsideDir, $this->storageDir . '/victim/external_link');
+        $link = $this->storageDir . '/victim/external_link';
+
+        if (!@symlink($outsideDir, $link)) {
+            @unlink($outsideDir . '/keep.txt');
+            @rmdir($outsideDir);
+
+            if (PHP_OS_FAMILY === 'Windows') {
+                $this->markTestSkipped('Symlink creation requires elevated privileges or Developer Mode on Windows.');
+            }
+
+            $this->fail('Failed to create symlink for test.');
+        }
 
         try {
             $this->filesystem->deleteDirectory('victim');
             $this->assertFileExists($outsideDir . '/keep.txt');
         } finally {
+            if (PHP_OS_FAMILY === 'Windows' && is_dir($link)) {
+                @rmdir($link);
+            } else {
+                @unlink($link);
+            }
             @unlink($outsideDir . '/keep.txt');
             @rmdir($outsideDir);
         }

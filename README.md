@@ -3,13 +3,14 @@
 > **Less code. More power. Zero magic.**  
 > A next-generation PHP framework designed for modern runtimes (PHP-FPM & persistent workers), developer ergonomics, and AI "vibe coding".
 
+[![CI](https://github.com/snigdho5/nexphp/actions/workflows/ci.yml/badge.svg)](https://github.com/snigdho5/nexphp/actions/workflows/ci.yml)
 [![Website](https://img.shields.io/badge/Website-nexphp.com-purple)](https://nexphp.com)
 [![Packagist Version](https://img.shields.io/packagist/v/nexphp/nexphp?color=orange)](https://packagist.org/packages/nexphp/nexphp)
 [![Total Downloads](https://img.shields.io/packagist/dt/nexphp/nexphp?color=blue)](https://packagist.org/packages/nexphp/nexphp)
-[![Quickstart Guide](https://img.shields.io/badge/Quickstart-3_Minute_Guide-brightgreen)](file:///Users/snigdho/dev/php-projects/nexphp/QUICKSTART.md)
-[![Tests](https://img.shields.io/badge/tests-143%20passed-success)](file:///Users/snigdho/dev/php-projects/nexphp/tests)
+[![Quickstart Guide](https://img.shields.io/badge/Quickstart-3_Minute_Guide-brightgreen)](QUICKSTART.md)
+[![Tests](https://img.shields.io/badge/tests-176%20passed-success)](tests)
 [![PHP Version](https://img.shields.io/badge/php-%3E%3D8.3-blue)](https://www.php.net)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](file:///Users/snigdho/dev/php-projects/nexphp/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 🌐 **Official Website:** [https://nexphp.com](https://nexphp.com) | ✉️ **Contact:** [mail@nexphp.com](mailto:mail@nexphp.com)
 
@@ -24,7 +25,7 @@ php bin/nex serve
 ```
 Your server starts immediately at `http://127.0.0.1:8000`.
 
-👉 **For the complete walkthrough, see the [QUICKSTART.md](file:///Users/snigdho/dev/php-projects/nexphp/QUICKSTART.md) guide!**
+👉 **For the complete walkthrough, see the [QUICKSTART.md](QUICKSTART.md) guide!**
 
 ---
 
@@ -135,33 +136,35 @@ php bin/nex test                 # Run test suite with PHPUnit
 ## Reference Applications
 
 Explore fully working real-world implementations in `examples/`:
-- **[Minimal API](file:///Users/snigdho/dev/php-projects/nexphp/examples/minimal-api/index.php)**: Attribute routing, input validation, and SQLite database.
-- **[SaaS Business Workflow](file:///Users/snigdho/dev/php-projects/nexphp/examples/business-app/app.php)**: Auth, Gate policies, Events, Queue jobs, Mail notifications, and Redacted logging.
-- **[High-Concurrency Worker](file:///Users/snigdho/dev/php-projects/nexphp/examples/worker-app/app.php)**: Persistent worker with Fiber cooperative concurrency and runtime diagnostics.
+- **[Minimal API](examples/minimal-api/index.php)**: Attribute routing, input validation, and SQLite database.
+- **[SaaS Business Workflow](examples/business-app/app.php)**: Auth, Gate policies, Events, Queue jobs, Mail notifications, and Redacted logging.
+- **[High-Concurrency Worker](examples/worker-app/app.php)**: Persistent worker with Fiber cooperative concurrency and runtime diagnostics.
 
 ---
 
 ## Documentation
 
-- **[Getting Started Guide](file:///Users/snigdho/dev/php-projects/nexphp/docs/getting-started.md)**: 5-minute install & micro-app setup.
-- **[AI Vibe Coding Guide](file:///Users/snigdho/dev/php-projects/nexphp/docs/ai-vibe-coding-guide.md)**: Prompting tips, attributes, and FormRequest patterns.
-- **[Architecture & Dual Runtimes](file:///Users/snigdho/dev/php-projects/nexphp/docs/architecture-and-runtimes.md)**: FPM vs Persistent Workers vs FrankenPHP.
-- **[CLI Reference](file:///Users/snigdho/dev/php-projects/nexphp/docs/cli-reference.md)**: All 23 CLI commands with examples.
-- **[Production & Security Guide](file:///Users/snigdho/dev/php-projects/nexphp/docs/security-and-production.md)**: Hardening checklist and daemon setups.
-- **[Security Policy](file:///Users/snigdho/dev/php-projects/nexphp/SECURITY.md)**: Vulnerability disclosure & SLA.
-- **[Contributing](file:///Users/snigdho/dev/php-projects/nexphp/CONTRIBUTING.md)**: Guidelines, standards, and PR process.
-- **[Support & Compatibility](file:///Users/snigdho/dev/php-projects/nexphp/SUPPORT.md)**: Version support matrix.
-- **[Governance](file:///Users/snigdho/dev/php-projects/nexphp/GOVERNANCE.md)**: RFC process and SemVer rules.
+- **[Getting Started Guide](docs/getting-started.md)**: 5-minute install & micro-app setup.
+- **[AI Vibe Coding Guide](docs/ai-vibe-coding-guide.md)**: Prompting tips, attributes, and FormRequest patterns.
+- **[Architecture & Dual Runtimes](docs/architecture-and-runtimes.md)**: FPM vs Persistent Workers vs FrankenPHP.
+- **[CLI Reference](docs/cli-reference.md)**: All 23 CLI commands with examples.
+- **[Production & Security Guide](docs/security-and-production.md)**: Hardening checklist and daemon setups.
+- **[Security Policy](SECURITY.md)**: Vulnerability disclosure & SLA.
+- **[Contributing](CONTRIBUTING.md)**: Guidelines, standards, and PR process.
+- **[Support & Compatibility](SUPPORT.md)**: Version support matrix.
+- **[Governance](GOVERNANCE.md)**: RFC process and SemVer rules.
 
 ---
 
 ## Performance & Reliability Benchmarks
 
+> *Note: Figures below are local in-process micro-benchmarks rather than production HTTP benchmarks. Reproduce the worker soak test locally with `php benchmarks/WorkerSoakTest.php`.*
+
 - **Application Boot Time:** ~2.8 ms
 - **Throughput:** ~218,000 req/sec (in-memory persistent worker)
 - **Fiber Concurrency:** ~119,000 tasks/sec cooperative task interleaving
 - **Worker Soak Stability (`WorkerSoakTest.php`):** 10,000 consecutive worker requests in 0.058s (171,450 req/sec) with **0.00 MB memory growth** (stable 4.0 MB base)
-- **Security Policy & Threat Model:** See [SECURITY.md](file:///Users/snigdho/dev/php-projects/nexphp/SECURITY.md)
+- **Security Policy & Threat Model:** See [SECURITY.md](SECURITY.md)
 
 ---
 

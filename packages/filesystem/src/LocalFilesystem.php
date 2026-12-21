@@ -67,7 +67,9 @@ final class LocalFilesystem implements FilesystemInterface
     public function delete(string $path): void
     {
         $full = $this->safePath($path);
-        if (is_link($full) || file_exists($full)) {
+        if (is_link($full)) {
+            $this->removeLink($full);
+        } elseif (file_exists($full)) {
             unlink($full);
         }
     }
@@ -285,7 +287,7 @@ final class LocalFilesystem implements FilesystemInterface
     private function deleteRecursively(string $dir): void
     {
         if (is_link($dir)) {
-            unlink($dir);
+            $this->removeLink($dir);
             return;
         }
 
@@ -295,9 +297,9 @@ final class LocalFilesystem implements FilesystemInterface
                 continue;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $item;
-            // Unlink symlinks directly without following into external directories
+            // Remove symlinks directly without following into external directories
             if (is_link($path)) {
-                unlink($path);
+                $this->removeLink($path);
             } elseif (is_dir($path)) {
                 $this->deleteRecursively($path);
             } else {
@@ -305,5 +307,15 @@ final class LocalFilesystem implements FilesystemInterface
             }
         }
         rmdir($dir);
+    }
+
+    private function removeLink(string $path): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' && is_dir($path)) {
+            rmdir($path);
+            return;
+        }
+
+        unlink($path);
     }
 }
