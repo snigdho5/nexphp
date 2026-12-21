@@ -30,7 +30,7 @@ use Psr\Http\Server\MiddlewareInterface as PsrMiddlewareInterface;
 
 class Application extends Container implements ApplicationInterface
 {
-    public const string VERSION = '1.0.0-dev';
+    public const string VERSION = '1.0.1';
 
     private string $basePath;
     private bool $booted = false;

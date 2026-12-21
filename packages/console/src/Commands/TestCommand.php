@@ -13,12 +13,28 @@ class TestCommand extends Command
 
     public function execute(array $args = []): int
     {
-        $phpunitBin = $this->app->basePath('vendor/bin/phpunit');
-        if (!file_exists($phpunitBin)) {
-            $phpunitBin = 'phpunit';
+        if (PHP_OS_FAMILY === 'Windows') {
+            $phpunitBat = $this->app->basePath('vendor/bin/phpunit.bat');
+            $phpunitScript = $this->app->basePath('vendor/phpunit/phpunit/phpunit');
+            $phpunitBin = $this->app->basePath('vendor/bin/phpunit');
+
+            if (file_exists($phpunitBat)) {
+                $cmd = escapeshellarg($phpunitBat);
+            } elseif (file_exists($phpunitScript)) {
+                $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpunitScript);
+            } elseif (file_exists($phpunitBin)) {
+                $cmd = escapeshellarg($phpunitBin);
+            } else {
+                $cmd = escapeshellarg('phpunit');
+            }
+        } else {
+            $phpunitBin = $this->app->basePath('vendor/bin/phpunit');
+            if (!file_exists($phpunitBin)) {
+                $phpunitBin = 'phpunit';
+            }
+            $cmd = escapeshellarg($phpunitBin);
         }
 
-        $cmd = escapeshellarg($phpunitBin);
         if (!empty($args)) {
             $cmd .= ' ' . implode(' ', array_map('escapeshellarg', $args));
         }

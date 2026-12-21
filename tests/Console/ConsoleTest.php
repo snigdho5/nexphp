@@ -129,6 +129,19 @@ final class ConsoleTest extends TestCase
         }
     }
 
+    public function test_serve_rejects_invalid_port_and_application_version_is_updated(): void
+    {
+        $this->assertSame('1.0.1', Application::VERSION);
+
+        ob_start();
+        $console = new ConsoleApplication($this->app, new Output());
+        $exitCode = $console->run(['bin/nex', 'serve', '--port=invalid']);
+        $output = ob_get_clean();
+
+        $this->assertSame(1, $exitCode);
+        $this->assertStringContainsString('Invalid port [invalid]', $output);
+    }
+
     private function deleteRecursive(string $dir): void
     {
         if (!is_dir($dir)) {

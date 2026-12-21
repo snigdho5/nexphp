@@ -181,7 +181,7 @@ php bin/nex runtime:diagnostics               # Memory & runtime diagnostics
 
 - **Official Website:** [https://nexphp.com](https://nexphp.com)
 - **Contact & Community:** [mail@nexphp.com](mailto:mail@nexphp.com)
-- [AI Vibe Coding Guide](file:///Users/snigdho/dev/php-projects/nexphp/docs/ai-vibe-coding-guide.md) — How to prompt AI models (Cursor, Copilot, ChatGPT) for NexPHP.
-- [Architecture & Dual Runtimes](file:///Users/snigdho/dev/php-projects/nexphp/docs/architecture-and-runtimes.md) — Persistent worker safety & Fibers.
-- [CLI Reference](file:///Users/snigdho/dev/php-projects/nexphp/docs/cli-reference.md) — Guide to all 23 CLI commands.
-- [Production & Security Guide](file:///Users/snigdho/dev/php-projects/nexphp/docs/security-and-production.md) — Deployment & security checklist.
+- [AI Vibe Coding Guide](docs/ai-vibe-coding-guide.md) — How to prompt AI models (Cursor, Copilot, ChatGPT) for NexPHP.
+- [Architecture & Dual Runtimes](docs/architecture-and-runtimes.md) — Persistent worker safety & Fibers.
+- [CLI Reference](docs/cli-reference.md) — Guide to all 23 CLI commands.
+- [Production & Security Guide](docs/security-and-production.md) — Deployment & security checklist.

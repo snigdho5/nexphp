@@ -9,7 +9,7 @@ Every contribution should honor strict typing (PHP 8.3+), zero magic metaprogram
 
 ## Code of Conduct
 
-All contributors must adhere to our [Code of Conduct](file:///Users/snigdho/dev/php-projects/nexphp/CODE_OF_CONDUCT.md).
+All contributors must adhere to our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 

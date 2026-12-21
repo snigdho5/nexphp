@@ -28,5 +28,5 @@ NexPHP is tested and maintained across the following environments:
 - **Official Website:** [https://nexphp.com](https://nexphp.com)
 - **Contact Email:** `mail@nexphp.com`
 - **GitHub Issues:** Bug reports and feature discussions.
-- **Security Vulnerabilities:** Follow [SECURITY.md](file:///Users/snigdho/dev/php-projects/nexphp/SECURITY.md) (email `mail@nexphp.com`).
+- **Security Vulnerabilities:** Follow [SECURITY.md](SECURITY.md) (email `mail@nexphp.com`).
 - **Documentation:** Available in the `docs/` folder and on [https://nexphp.com](https://nexphp.com).
